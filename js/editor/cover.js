@@ -22,10 +22,10 @@ function coverCss(c){ if(c===BLANK_COVER) return 'var(--ac)'; if(typeof c==='str
    <img> shows a broken image, so callers use this to get a correct background. */
 function coverThumbBg(cover,pos){
   if(isPresetCover(cover)) return 'background:'+coverCss(cover);
-  // A linked cover's URL lands inside url('…') inside a style="…" attribute — percent-encode
-  // the characters that could close either one.
-  const u=srcFor(cover).replace(/["'()\\\s<>]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase().padStart(2,'0'));
-  return `background-image:url('${u}');background-position:center ${(pos!=null?pos:50)}%`;
+  // Lands in url('…') inside a style="…" attribute: srcFor encodes what could close the
+  // first, escHtml keeps an "&#39;" in the address from decoding into a quote.
+  const u=escHtml(srcFor(cover));
+  return `background-image:url('${u}');background-position:center ${Number(pos!=null?pos:50)||0}%`;
 }
 function renderCover(doc){
   if(S.peekOpen) return renderPeekCover(doc);

@@ -44,9 +44,9 @@ function idbCalChip(blk,r,c){
   if(c.type==='multiselect'){
     const vals=msVals(v);
     if(!vals.length) return `<span class="idb-cev-chip empty" ${click} title="${escAttr(c.name)}">+ ${escHtml(c.name)}</span>`;
-    return vals.map(lbl=>{const o=(c.options||[]).find(x=>x.l===lbl);const cc=o?o.c:'#888';return `<span class="idb-cev-chip" ${click} style="background:${cc}22;color:${cc}" title="${escAttr(c.name)}">${escHtml(lbl)}</span>`;}).join('');
+    return vals.map(lbl=>{const o=(c.options||[]).find(x=>x.l===lbl);const cc=o?safeCssColor(o.c):'#888888';return `<span class="idb-cev-chip" ${click} style="background:${cc}22;color:${cc}" title="${escAttr(c.name)}">${escHtml(lbl)}</span>`;}).join('');
   }
-  const o=v?(c.options||[]).find(x=>x.l===v):null; const cc=o?o.c:'#888';
+  const o=v?(c.options||[]).find(x=>x.l===v):null; const cc=o?safeCssColor(o.c):'#888888';
   if(!v) return `<span class="idb-cev-chip empty" ${click} title="${escAttr(c.name)}">+ ${escHtml(c.name)}</span>`;
   if(c.type==='status') return `<span class="idb-cev-chip status" ${click} title="${escAttr(c.name)}"><span class="idb-status-dot" style="background:${cc}"></span>${escHtml(v)}</span>`;
   return `<span class="idb-cev-chip" ${click} style="background:${cc}22;color:${cc}" title="${escAttr(c.name)}">${escHtml(v)}</span>`;
@@ -84,7 +84,7 @@ function idbCalMonthView(blk,tbl){
   const [yy,mm]=idbYM(blk).split('-').map(Number);
   const startDow=new Date(yy,mm-1,1).getDay(), daysInMonth=new Date(yy,mm,0).getDate();
   const pad=n=>String(n).padStart(2,'0');
-  const byDate={};
+  const byDate=Object.create(null);
   idbFilteredRows(blk,tbl).forEach(r=>{const v=r.cells[dateCol.id];if(!v)return;(byDate[v]=byDate[v]||[]).push(r);});
   let cells='';
   ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].forEach(d=>cells+=`<div class="idb-cal-dow">${d}</div>`);
@@ -103,7 +103,7 @@ function idbCalMonthView(blk,tbl){
 function idbCalWeekView(blk,tbl){
   const dateCol=tbl.columns.find(c=>c.id===blk.dateCol)||tbl.columns.find(c=>c.type==='date');
   const start=_calWeekStart(blk.calAnchorDS||dateStr(new Date())), todayDS=dateStr(new Date());
-  const byDate={};
+  const byDate=Object.create(null);
   idbFilteredRows(blk,tbl).forEach(r=>{const v=r.cells[dateCol.id];if(v)(byDate[v]=byDate[v]||[]).push(r);});
   let cols='';
   for(let i=0;i<7;i++){ const dt=new Date(start); dt.setDate(start.getDate()+i); const ds=dateStr(dt);

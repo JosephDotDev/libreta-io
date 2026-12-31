@@ -10,13 +10,15 @@ async function _urlToDataURL(url){
   try{
     if(!url) return '';
     if(url.indexOf('data:')===0) return url;
-    const res=await fetch(url); const blob=await res.blob();
+    // A linked image: copy it if its site allows, otherwise the exported page links to it too.
+    const blob=/^https?:/i.test(url) ? await _imageViaCanvas(url,8000) : await (await fetch(url)).blob();
+    if(!blob) return url;
     return await new Promise(resolve=>{ const fr=new FileReader(); fr.onload=()=>resolve(fr.result); fr.onerror=()=>resolve(''); fr.readAsDataURL(blob); });
   }catch(e){ return ''; }
 }
 function _pubStrip(s){ return (s||'').replace(/<[^>]+>/g,''); }
 function _pubBlock(b, imgMap){
-  const c=b.content||'';
+  const c=b.type==='math'?escHtml(b.content):sanitizeHtml(b.content||'');
   switch(b.type){
     case 'h1': return `<h1>${c}</h1>`;
     case 'h2': return `<h2>${c}</h2>`;
@@ -32,7 +34,7 @@ function _pubBlock(b, imgMap){
       return `<figure><img src="${u}" alt="${escAttr(b.caption||'')}">${cap}</figure>`; }
     case 'page': case 'mention': case 'bookmark': {
       const t=escHtml(_pubStrip(c)||b.url||'Link'); const href=b.url&&typeof safeUrl==='function'?safeUrl(b.url):'';
-      return href?`<p><a href="${href}" rel="noopener">${t}</a></p>`:(t?`<p>${t}</p>`:''); }
+      return href?`<p><a href="${escHtml(href)}" rel="noopener noreferrer">${t}</a></p>`:(t?`<p>${t}</p>`:''); }
     case 'paragraph': default: return _pubStrip(c).trim()?`<p>${c}</p>`:'';
   }
 }
@@ -42,7 +44,7 @@ function _pubBlocks(blocks, imgMap){
     const b=blocks[i];
     if(b.type==='bullet'||b.type==='numbered'){
       const tag=b.type==='bullet'?'ul':'ol'; const items=[];
-      while(i<blocks.length && blocks[i].type===b.type){ items.push(`<li>${blocks[i].content||''}</li>`); i++; }
+      while(i<blocks.length && blocks[i].type===b.type){ items.push(`<li>${sanitizeHtml(blocks[i].content||'')}</li>`); i++; }
       out.push(`<${tag}>${items.join('')}</${tag}>`); continue;
     }
     const h=_pubBlock(b, imgMap); if(h) out.push(h); i++;
@@ -71,7 +73,7 @@ function _pubDocument(title, iconHtml, coverHtml, body, dateStr){
     + ".pbody details{margin:0 0 14px}.pbody summary{cursor:pointer}"
     + ".pfoot{border-top:1px solid var(--bd);margin-top:44px;padding:20px 0 0;text-align:center;color:var(--mu);font-size:13px;font-family:system-ui,-apple-system,sans-serif}.pfoot a{color:var(--mu)}";
   return "<!DOCTYPE html>\n<html lang=\"en\"><head>\n"
-    + "<meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
+    + "<meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data: https:; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; base-uri 'none'; form-action 'none'\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
     + "<title>"+title+"</title>\n"
     + "<link rel=\"preconnect\" href=\"https://fonts.googleapis.com\"><link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin>\n"
     + "<link href=\"https://fonts.googleapis.com/css2?family=Cormorant:wght@500;600&family=Newsreader:ital@0;1&display=swap\" rel=\"stylesheet\">\n"

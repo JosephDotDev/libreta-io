@@ -151,7 +151,7 @@ const Workspace = (()=>{
     // The folder's settings replace this device's copies (both are the same workspace).
     const stale=[]; for(let i=0;i<localStorage.length;i++){ const k=localStorage.key(i); if(isMirrored(k)) stale.push(k); }
     stale.forEach(k=>localStorage.removeItem(k));
-    for(const [k,v] of Object.entries(incoming)) if(isMirrored(k)&&typeof v==='string') localStorage.setItem(k,v);
+    for(const [k,v] of Object.entries(incoming)) if(isMirrored(k)){ const c=cleanSetting(k,v); if(c!==null) localStorage.setItem(k,c); }   // the folder may be shared
   }
 
   /* ── Switching stores ── */

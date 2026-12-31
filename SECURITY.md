@@ -16,21 +16,29 @@ for users who do sign in, the account boundary must hold.
 
 ## Cross-site scripting (XSS) — the main risk for an editor
 
-Block rich-text content is the one field rendered as raw HTML; everything else
-(titles, table cells, properties, link previews) goes through `escHtml`. Two
-untrusted boundaries feed that sink, and both are guarded in
-[`js/core/security.js`](js/core/security.js):
+Hostile content can arrive by paste or drag, an imported backup, sync, a shared
+workspace folder, or a title fetched from the web. Two independent layers in
+[`js/core/security.js`](js/core/security.js) deal with it:
 
-- **`safeUrl(url)`** — allow-lists link schemes (`http`, `https`, `mailto`, `tel`).
-  `javascript:`, `data:`, `vbscript:`, `file:`, `blob:` (incl. obfuscated
-  `java\tscript:`) collapse to `#`. Applied to link "mentions"
-  (`js/blocks/callout-page-mention.js`) and URL properties (`js/props/prop-editor.js`).
-- **`sanitizeHtml(html)`** — whitelist sanitizer that parses into an inert
-  `<template>`, drops dangerous elements (`script`, `iframe`, `object`, `svg`, …),
-  unwraps unknown tags, and strips `on*` handlers, inline `style`, and unsafe URL
-  attributes. Run on **every imported backup** (`sanitizeImportedDocs` in
-  `js/media/blob-gc.js`) — the realistic path for attacker-controlled HTML to
-  reach a workspace.
+- **Records are cleaned where they enter the workspace.** `cleanDoc` / `cleanTbl` /
+  `cleanSetting` run on everything `DB.load` and `DB.replaceAll` take in, and on sync
+  records, imported backups, folder settings and pasted blocks. Ids become plain
+  tokens (they are used in handlers, storage paths and file names), colours must be
+  colours, addresses must use a safe scheme, and rich text goes through
+  `sanitizeHtml`, which rebuilds every element from an allow-list. A page is never
+  dropped by cleaning: sync would read that as a deletion.
+- **Values are escaped for the place they are shown.** `escHtml` for text and
+  attributes, **`escJs` for a string inside an inline handler** (`onclick="f('…')"`),
+  `cssColor` for colours, `srcFor` for stored media, `safeUrl` for links. `escHtml` is
+  not enough inside a handler, because the browser decodes entities before running it.
+
+Stored files are only ever given an address through `inertBlob`: SVGs lose their
+scripts and HTML/XML attachments become plain downloads, so opening one can't run code
+in the app's origin.
+
+`npm run test:security` plays these attacks (and the ones below) against a local copy
+of the app, with harmless payloads in every field on every screen. Run it after
+touching anything that builds markup or handles sign-in and sync.
 
 Inside the desktop shell a successful XSS would also reach whatever the shell
 exposes to the page, which is why that surface is kept tiny (next section).
@@ -71,18 +79,23 @@ match `^[A-Za-z0-9_-]+$` — an imported backup cannot smuggle `../` into a path
 
 ## Content-Security-Policy
 
-Set in [`src-tauri/tauri.conf.json`](src-tauri/tauri.conf.json) (`app.security.csp`);
-Tauri injects it into the page. `default-src 'self'`; `connect-src` limited to Tauri's
-IPC plus the YouTube oEmbed and link-preview proxy endpoints; `frame-src` limited to
-YouTube; `object-src 'none'`; `base-uri 'self'`.
+The website's policy is a `<meta>` tag in `index.html`, `landing.html` and
+`download.html`. Scripts load only from the site itself: no inline `<script>`, no
+remote script, no `eval`, no `javascript:` links; `connect-src` lists the few services
+used; `object-src` and `base-uri` are `'none'`. The packaged apps use the policy in
+[`src-tauri/tauri.conf.json`](src-tauri/tauri.conf.json) instead, and
+`scripts/build-dist.js` removes the meta tag for them.
 
-> **Known limitation:** `script-src`/`style-src` include `'unsafe-inline'` because
-> the UI uses inline `onclick=`/`style=` attributes throughout. Tauri's automatic
-> nonce/hash injection is therefore disabled for those two directives
-> (`dangerousDisableAssetCspModification`) — a nonce would make browsers ignore
-> `'unsafe-inline'` and break every inline handler. Refactoring the inline handlers
-> into `addEventListener` wiring is the highest-value follow-up to make the CSP a
-> real second line of defense against XSS.
+> **Known limitation:** inline *handlers* are allowed (`script-src-attr
+> 'unsafe-inline'`; `script-src 'unsafe-inline'` in the packaged apps) because the UI
+> uses `onclick=` throughout. The policy therefore limits what an injected handler can
+> load, but does not stop one from running — escaping does. `img-src https:` also
+> leaves a way to send data out, because pages may show images from any site. Moving
+> handlers to `addEventListener` is the highest-value follow-up.
+
+**Framing.** GitHub Pages can't send `X-Frame-Options`, and a `<meta>` policy can't
+forbid framing, so `js/core/auth-callback.js` — the first script on the page — stops the
+app from loading inside another site.
 
 ## Accounts and sync (only for users who opt in)
 
@@ -100,17 +113,32 @@ dashboard, not in shipped code — an attacker can call the API directly:
 3. **Bot protection (CAPTCHA)** — so credential stuffing can't hit auth headlessly.
 4. **Redirect URL allow-list** — only the real site origins plus the app's own
    `libreta://auth-callback`, so OAuth / magic-link / recovery tokens cannot be
-   redirected to an attacker's page. Note a custom scheme is claimed by whichever
-   app registers it, so it is not a secret channel — which is why the flow carries
-   only what a redirect normally would, and the session is established by the
-   client from that callback rather than trusted from it.
+   redirected to an attacker's page.
 5. **Leaked-password protection** — the HaveIBeenPwned check on sign-up.
 
-In the client, `js/cloud/sync.js` also locks the sign-in form for an escalating
+6. **Private Realtime channels** — the "something changed" pulse uses a channel named
+   after the user's id. Its messages carry no content and are rate-limited by the
+   client, but only a Realtime policy stops a stranger who knows the id from joining.
+
+What the client does itself (`js/cloud/sync.js`):
+
+- **Google sign-in uses PKCE.** The return address carries a one-time code that only the
+  window that started the sign-in can use, so a forged link or another app claiming
+  `libreta://` gets nothing.
+- **Emailed links are checked before use.** They carry a whole session, so someone could
+  send a link holding *their* session and collect the victim's notes. Unless this
+  browser asked for a link for that address, the app names the account and asks first.
+- **Notes stay with their account.** A device remembers which account it synced with; if a
+  different one signs in, it asks before anything is uploaded.
+- **Sync data is not trusted.** Manifest keys must be well-formed, a record must be the one
+  it claims to be, and only the seven synced settings can be written.
+
+`js/cloud/sync.js` also locks the sign-in form for an escalating
 cooldown after repeated failures. That only slows guessing through our own UI; items
 2 and 3 above are the authoritative controls.
 
-**Signing out leaves the notes on the device.** Deleting the account's copy is a
+**Signing out ends the session on this device only, and leaves the notes on it.** Setting
+a new password through a reset link signs out every other session. Deleting the account's copy is a
 separate, double-confirmed action (Danger Zone), which wipes both sides.
 
 ## What is *not* in scope
@@ -129,15 +157,18 @@ Libreta works with no connection at all. Everything it can send is listed here.
 |---|---|---|
 | `api.github.com` — latest release | At most once a day in the installed app, and only while Settings → About has automatic checks on. Also on demand | Nothing. An unauthenticated GET; GitHub sees an IP and user-agent as it would for any page |
 | `*.supabase.co` — auth + storage | **Only when the user has signed in.** On boot, on every change (debounced), and on a slow poll | The user's own notes and media, and their session token. Nothing else, and nothing at all while signed out |
-| YouTube oEmbed / embeds | Only when the user adds a YouTube block | The video ID |
-| Link previews (public CORS proxies) | Only when the user pastes a link and asks for a preview | The URL being previewed — note this means a third-party proxy sees that URL |
-| Image-from-URL | Only when the user adds an image by URL | The image URL |
+| YouTube oEmbed / embeds / thumbnails | Only for pages with a YouTube block | The video ID |
+| Images linked from the web | When a page that links to one is shown, including pages from an imported backup | An ordinary image request: that site sees an IP address |
+| Link previews (corsproxy.io, codetabs.com, allorigins.win; Google for icons) | **Off by default.** Only after the user turns on Settings → Link previews, and never for addresses that look private (tokens, passwords, local hosts, unguessable paths) | The link's full address; its domain to Google |
+| Image-from-URL | Only when the user adds an image by URL | A direct image request; the relay services above only if link previews are on |
 
-Signed out, the update check is the only request Libreta starts by itself; it never
+Signed out, the update check is the only request Libreta starts by itself, apart from
+loading web images and YouTube thumbnails a page contains; it never
 downloads or installs anything and can be switched off in Settings → About. Signing
 in is what turns on the Supabase traffic, and signing out turns it off again.
 
 ## Reporting
 
-Open an issue on the GitHub repository. Since nothing runs on a server, a fix ships
-as a new release for users to download; there is nothing to rotate or revoke.
+Please report vulnerabilities privately: on the GitHub repository, open **Security →
+Report a vulnerability**. Don't open a public issue for something that could be used
+against people before a fix is out.

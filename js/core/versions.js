@@ -164,7 +164,7 @@ function fmtVersionTime(ts){
 function versionSnippet(snap){
   const leaves=typeof flattenBlocks==='function'?flattenBlocks(snap.blocks||[]):(snap.blocks||[]);
   const txt=leaves.filter(b=>b&&typeof b.content==='string'&&b.content)
-    .map(b=>{const d=document.createElement('div');d.innerHTML=b.content;return d.innerText.trim();})
+    .map(b=>{return htmlToText(b.content).trim();})
     .filter(Boolean).join(' · ');
   return txt.length>120?txt.slice(0,120)+'…':txt;
 }
@@ -178,14 +178,14 @@ function renderVersionList(){
     ? `<div class="vh-timeline"><div class="vh-tl-dots">${chrono.map((v,i)=>{
         const isLatest=i===chrono.length-1;
         const t=isLatest?'now':new Date(v.ts).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}).replace(' ','');
-        return `<button class="vh-tl-dot${isLatest?' latest':''}" onclick="previewVersion('${S.docId}','${v.ts}')" title="${escHtml(fmtVersionTime(v.ts))}"><span class="vh-tl-pt"></span><span class="vh-tl-t">${escHtml(t)}</span></button>`;
+        return `<button class="vh-tl-dot${isLatest?' latest':''}" onclick="previewVersion('${escJs(S.docId)}','${escJs(v.ts)}')" title="${escHtml(fmtVersionTime(v.ts))}"><span class="vh-tl-pt"></span><span class="vh-tl-t">${escHtml(t)}</span></button>`;
       }).join('')}</div></div>`
     : '';
   const items=list.map((v,i)=>{
     const isCurrent=i===0;
     const snip=versionSnippet(v);
     const wc=(typeof flattenBlocks==='function'?flattenBlocks(v.blocks||[]):[]).length;
-    return `<div class="vh-item" onclick="previewVersion('${S.docId}','${v.ts}')">
+    return `<div class="vh-item" onclick="previewVersion('${escJs(S.docId)}','${escJs(v.ts)}')">
       <div class="vh-it-top"><span class="vh-it-time">${escHtml(fmtVersionTime(v.ts))}</span>${isCurrent?'<span class="vh-it-cur">Latest</span>':''}${v.label?`<span class="vh-it-lbl">${escHtml(v.label)}</span>`:''}</div>
       <div class="vh-it-snip">${escHtml(snip)||'<span class="vh-mu">No text content</span>'}</div>
       <div class="vh-it-meta">${wc} block${wc!==1?'s':''}${v.meta&&v.meta.icon?' · has icon':''}${v.meta&&v.meta.cover?' · has cover':''}</div>
@@ -199,14 +199,14 @@ function versionPreviewHtml(snap){
   const ICON={image:'🖼 Image',file:'📎 File',carousel:'🖼 Image gallery',youtube:'▶ Embed',grid:'▦ Table',database:'▦ Database'};
   const render=(blocks)=> (blocks||[]).map(b=>{
     if(!b) return '';
-    const c=b.content||'';
+    const c=sanitizeHtml(b.content||'');
     switch(b.type){
       case 'h1': return `<h1>${c}</h1>`;
       case 'h2': return `<h2>${c}</h2>`;
       case 'h3': return `<h3>${c}</h3>`;
       case 'quote': return `<blockquote>${c}</blockquote>`;
-      case 'callout': return `<div class="vh-callout">${b.icon||'💡'} ${c}</div>`;
-      case 'code': return `<pre>${escHtml((document.createElement('div').innerHTML=c,document.createElement('div')).textContent||c)}</pre>`;
+      case 'callout': return `<div class="vh-callout">${calloutIconInner(b.icon)} ${c}</div>`;
+      case 'code': return `<pre>${escHtml(htmlToText(c))}</pre>`;
       case 'bullet': return `<div class="vh-li">• ${c}</div>`;
       case 'numbered': return `<div class="vh-li vh-num">${c}</div>`;
       case 'alpha': return `<div class="vh-li vh-num">${c}</div>`;
@@ -236,8 +236,8 @@ function previewVersion(docId,ts){
         <div><div class="vh-pv-when">${escHtml(fmtVersionTime(v.ts))}</div><div class="vh-pv-sub">Read-only preview</div></div>
         <div class="vh-pv-acts">
           <button class="vh-btn" onclick="closeVersionPreview()">Close</button>
-          <button class="vh-btn" onclick="versionOpenAsCopy('${docId}','${v.ts}')">Open as copy</button>
-          <button class="vh-btn primary" onclick="restoreVersion('${docId}','${v.ts}')">Restore this version</button>
+          <button class="vh-btn" onclick="versionOpenAsCopy('${escJs(docId)}','${escJs(v.ts)}')">Open as copy</button>
+          <button class="vh-btn primary" onclick="restoreVersion('${escJs(docId)}','${escJs(v.ts)}')">Restore this version</button>
         </div>
       </div>
       <div class="vh-pv-body">${versionPreviewHtml(v)}</div>

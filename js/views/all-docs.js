@@ -23,7 +23,7 @@ function renderAllDocsTbl(){
   const thH=activeCols.map((c,i)=>{
     const sc=col===c.id;
     const drag=!c.fixed?`draggable="true" ondragstart="colDragStart(event,${i})" ondragover="colDragOver(event,${i})" ondrop="colDrop(event,${i})" ondragleave="this.classList.remove('col-drag-over')" ondragend="document.querySelectorAll('.dbt th').forEach(t=>t.classList.remove('col-drag-over'))"`:'' ;
-    return`<th class="${sc?dir==='asc'?'sa':'sd':''}" ${drag} onclick="sortAllDocs('${c.id}')" style="cursor:pointer">${c.name}</th>`;
+    return`<th class="${sc?dir==='asc'?'sa':'sd':''}" ${drag} onclick="sortAllDocs('${escJs(c.id)}')" style="cursor:pointer">${escHtml(c.name)}</th>`;
   }).join('')+`<th style="width:80px;min-width:80px;cursor:default"><button class="btn btn-o btn-sm" onclick="showColChooser(event)" style="font-size:11px">Columns &#9660;</button></th>`;
   const rowH=rows.map(d=>{
     const wc=d.meta?.wordCount||0;
@@ -43,7 +43,7 @@ function renderAllDocsTbl(){
     <div class="tbl-bar">
       <span class="tbl-nm" style="pointer-events:none">All Documents</span>
       <button class="btn btn-o btn-sm" id="alldocs-filter-btn" onclick="openFilterPop(event,'alldocs')">&#9783; Filter</button>
-      <input class="tbl-fi" placeholder="Search text&#8230;" value="${(S.allDocsFilter||'').replace(/"/g,'&quot;')}" oninput="S.allDocsFilter=this.value;renderAllDocsTbl()">
+      <input class="tbl-fi" placeholder="Search text&#8230;" value="${escHtml(S.allDocsFilter)}" oninput="S.allDocsFilter=this.value;renderAllDocsTbl()">
       <button class="btn btn-a btn-sm" onclick="newDoc()">+ New Document</button>
     </div>
     <div id="alldocs-filter-chips" class="filter-chips" style="padding:8px 20px 0"></div>
@@ -81,8 +81,8 @@ function showColChooser(e){
   dd.innerHTML=cols.map(c=>`
     <label class="col-ch-row${c.fixed?' fixed-col':''}">
       <input type="checkbox" class="col-ch-cb" ${c.vis?'checked':''} ${c.fixed?'disabled':''}
-        onchange="toggleDocCol('${c.id}',this.checked)">
-      ${c.name}
+        onchange="toggleDocCol('${escJs(c.id)}',this.checked)">
+      ${escHtml(c.name)}
     </label>`).join('');
   const rect=e.currentTarget.getBoundingClientRect();
   dd.style.top=(rect.bottom+4)+'px';

@@ -183,16 +183,15 @@ function carImgFromUrl(e,blkId,idx){
   promptUrl(e.currentTarget.getBoundingClientRect(),async(url)=>{
     if(!url) return; const pt=progressToast('Fetching image…');
     const raw=await fetchImageBlob(url);
-    if(!raw){ pt.fail('Couldn’t download that image'); return; }
     const blk=findBlock(blkId); if(!blk){ pt.fail('Couldn’t add image'); return; }
     pt.update('Saving image…');
-    const blob=await compressToBlob(raw,1200,1200,0.78)||raw;
+    const blob=raw&&(await compressToBlob(raw,1200,1200,0.78)||raw);
     blk.images=blk.images||[]; if(!blk.images[idx]) blk.images[idx]={src:'',caption:''};
-    const prev=blk.images[idx].src; const id=await storeBlob(blob);
+    const prev=blk.images[idx].src; const id=blob?await storeBlob(blob):normUrl(url);   // couldn't be copied → keep it as a link
     blk.images[idx].src=id; reRenderBlock(blkId);
     clearTimeout(S.saveTimer);
     if(flushSave()===false){ blk.images[idx].src=prev||''; freeBlob(id); reRenderBlock(blkId); pt.fail('Couldn’t save image'); }
-    else { freeBlob(prev); pt.done('Image saved'); }
+    else { freeBlob(prev); pt.done(blob?'Image saved':'Image linked from URL'); }
   });
 }
 function coverFromUrlPrompt(e){

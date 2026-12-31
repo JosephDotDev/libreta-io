@@ -4,7 +4,7 @@
 /* Value display for a page (S.props) property. */
 function propValueDisp(p){
   if(p.type==='select'&&p.value){
-    const o=(p.options||[]).find(x=>x.l===p.value);const c=o?o.c:'var(--mu)';
+    const o=(p.options||[]).find(x=>x.l===p.value);const c=o?safeCssColor(o.c):'var(--mu)';
     return `<span style="display:inline-flex;align-items:center;gap:4px"><span style="width:7px;height:7px;border-radius:50%;background:${c};display:inline-block;flex-shrink:0"></span><span style="color:${c}">${escHtml(p.value)}</span></span>`;
   }
   if(p.type==='multiselect') return idbMsChips(p,p.value)||'';

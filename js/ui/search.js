@@ -17,7 +17,7 @@ function _docPlainText(doc){
   const parts=[];
   for(const b of leaves){
     if(!b) continue;
-    if(typeof b.content==='string'&&b.content){ const d=document.createElement('div'); d.innerHTML=b.content; parts.push(d.textContent||''); }
+    if(typeof b.content==='string'&&b.content){ parts.push(b.type==='math'?b.content:htmlToText(b.content)); }
     if(b.caption) parts.push(b.caption);
     if(parts.join(' ').length>4000) break; // cap per doc — long bodies don't need full indexing
   }

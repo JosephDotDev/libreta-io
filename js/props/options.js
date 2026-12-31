@@ -11,7 +11,7 @@ function openColorPalette(e,propId,optIdx){
       ${PALETTE_COLORS.map(c=>`<div class="cp-s${c===curC?' on':''}" style="background:${c}" onclick="applyOptColor('${propId}',${optIdx},'${c}')"></div>`).join('')}
     </div>
     <div class="cp-cu">
-      <input type="color" class="cp-ci" value="${curC||'#E05572'}"
+      <input type="color" class="cp-ci" value="${curC?safeCssColor(curC):'#E05572'}"
         oninput="applyOptColor('${propId}',${optIdx},this.value)" title="Custom color">
       <span class="cp-cl">Custom</span>
     </div>`;

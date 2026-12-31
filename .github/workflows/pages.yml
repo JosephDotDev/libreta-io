@@ -13,6 +13,7 @@ on:
     paths:
       - 'landing.html'
       - 'download.html'
+      - 'site/**'
       - 'index.html'
       - 'css/**'
       - 'js/**'
@@ -53,6 +54,7 @@ jobs:
           cp favicon.svg libreta-banner.png _site/
           cp css/00-fonts.css _site/css/
           cp -R fonts _site/fonts
+          cp -R site _site/site
           # The app, exactly as the desktop and Android builds bundle it.
           node scripts/build-dist.js
           mkdir -p _site/app

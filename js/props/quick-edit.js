@@ -23,7 +23,7 @@ function quickChips(doc,interactive){
     (p.type==='checkbox'&&interactive) || (p.value&&p.value!==false&&p.value!=='')
   ).map(p=>{
     if(p.type==='select'){
-      const o=(p.options||[]).find(x=>x.l===p.value); const c=o?o.c:'var(--mu)';
+      const o=(p.options||[]).find(x=>x.l===p.value); const c=o?safeCssColor(o.c):'var(--mu)';
       const click=interactive?`onclick="event.stopPropagation();openDocSelDD(event,'${doc.id}','${p.id}')"`:'';
       return `<span class="chip${interactive?' chip-int':''}" style="background:${c}22;color:${c}" ${click} title="${escHtml(p.name)} — click to change">${escHtml(p.value)}</span>`;
     }
@@ -46,7 +46,7 @@ function openDocSelDD(e,docId,propId){
   const doc=DB.getDoc(docId); const p=doc?.props?.find(x=>x.id===propId); if(!p) return;
   const cur=p.value||'';
   const dd=document.getElementById('tbl-dd');
-  const opts=(p.options||[]).map(o=>`<div class="qd-it" onclick="setDocProp('${docId}','${propId}','${escAttr(o.l)}');closeQuickDD()"><span class="qd-dot" style="background:${o.c}"></span>${escHtml(o.l)}${o.l===cur?' &#10003;':''}</div>`).join('');
+  const opts=(p.options||[]).map(o=>`<div class="qd-it" onclick="setDocProp('${docId}','${propId}','${escJs(o.l)}');closeQuickDD()"><span class="qd-dot" style="background:${cssColor(o.c)}"></span>${escHtml(o.l)}${o.l===cur?' &#10003;':''}</div>`).join('');
   const clr=`<div class="qd-it qd-clr" onclick="setDocProp('${docId}','${propId}',null);closeQuickDD()">Clear</div>`;
   dd.innerHTML=opts+clr;
   const r=e.currentTarget.getBoundingClientRect();

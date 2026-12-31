@@ -100,16 +100,16 @@ async function onImportFile(input){
   try{ bundle=JSON.parse(await file.text()); }catch(e){ toast('Could not read that backup file'); return; }
   if(!bundle||(bundle.app!=='libreta'&&bundle.app!=='folio')){ toast('That is not a Libreta backup file'); return; }
   // A backup file is untrusted input (it may have been authored or tampered with
-  // elsewhere). Strip any script / event-handler / dangerous markup from block
-  // content before it ever reaches the DOM — otherwise an imported page could run
-  // code in our origin and hijack the signed-in session.
-  if(typeof sanitizeImportedDocs==='function') sanitizeImportedDocs(bundle.docs);
-  if(typeof sanitizeImportedTables==='function') sanitizeImportedTables(bundle.tables);
-  const n=(bundle.docs||[]).length;
+  // elsewhere). Clean every record and setting before any of it is stored or shown —
+  // otherwise an imported page could run code in our origin and read every note.
+  const docs=cleanAll(bundle.docs,cleanDoc), tables=cleanAll(bundle.tables,cleanTbl);
+  // Whether links may be looked up through outside services is this device's choice, not the file's.
+  const cfg=bundle.cfg?cleanSetting(CFG_KEY,JSON.stringify({...bundle.cfg,linkPreviews:getCfg().linkPreviews})):null;
+  const n=docs.length;
   showConfirm('Import this backup? It will REPLACE all current documents, tables, and settings.',async()=>{
-    if(bundle.images){ for(const [id,dataURL] of Object.entries(bundle.images)){ try{const b=dataURLtoBlob(dataURL);await IDB.put(id,b);imgCache.set(id,URL.createObjectURL(b));}catch(e){} } }
-    DB.replaceAll(bundle.docs||[], bundle.tables||[]); // updates the in-memory cache + persists via the adapter
-    if(bundle.cfg) localStorage.setItem(CFG_KEY,JSON.stringify(bundle.cfg));
+    if(bundle.images){ for(const [id,dataURL] of Object.entries(bundle.images)){ if(!isBlobRef(id)) continue; try{const b=dataURLtoBlob(dataURL);await IDB.put(id,b);await cacheBlobUrl(id,b);}catch(e){} } }
+    DB.replaceAll(docs, tables); // updates the in-memory cache + persists via the adapter
+    if(cfg) localStorage.setItem(CFG_KEY,cfg);
     applyCfg(); gcBlobs(); nav('documents'); toast('Imported '+n+' document'+(n!==1?'s':''));
   },'Import & Replace','Import backup');
 }

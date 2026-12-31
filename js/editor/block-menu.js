@@ -140,7 +140,7 @@ function addBlockRel(id,where){
   const el=newRow.querySelector('.bk'); if(el){el.focus();putCursorStart(el)}
   updNums(); sched();
 }
-function copyBlkText(id){const b=findBlock(id);if(b){const d=document.createElement('div');d.innerHTML=b.content||'';navigator.clipboard.writeText(d.innerText).catch(()=>{})}}
+function copyBlkText(id){const b=findBlock(id);if(b){navigator.clipboard.writeText(b.type==='math'?(b.content||''):htmlToText(b.content)).catch(()=>{})}}
 
 /* Build a fresh block of a media/special type */
 function mkMediaBlock(type){

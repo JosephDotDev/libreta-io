@@ -42,7 +42,7 @@ function renderTaskLegend(boards){
   if(!boards.length){ el.innerHTML='<span class="cal-leg-empty">No boards yet — add a database with a Status or Select property and its rows show up here.</span>'; return; }
   const anyHidden=boards.some(b=>b.hidden);
   el.innerHTML=boards.map(b=>`<span class="cal-leg${b.hidden?' off':''}" title="${b.hidden?'Show':'Hide'} ${escAttr(b.name)}">
-      <label class="cal-leg-dot" style="background:${b.color}" title="Change colour" onclick="event.stopPropagation()"><input type="color" value="${b.color}" oninput="setTaskSrcColor('${b.id}',this.value)"></label>
+      <label class="cal-leg-dot" style="background:${cssColor(b.color)}" title="Change colour" onclick="event.stopPropagation()"><input type="color" value="${cssColor(b.color)}" oninput="setTaskSrcColor('${b.id}',this.value)"></label>
       <span class="cal-leg-nm" onclick="toggleTaskSrc('${b.id}')">${escHtml(b.name)}</span>
       <button class="cal-leg-del" onclick="event.stopPropagation();tkDeleteBoard('${b.id}')" data-tip="Delete database">&#10005;</button>
     </span>`).join('')
@@ -82,7 +82,7 @@ function _tkCard(t,chip){
       ${chip?`<div class="tk-card-meta">${chip}</div>`:''}
     </div>`;
 }
-const _tkBoardChip=t=>`<span class="tk-board-dot" style="background:${t.boardColor}"></span>${escHtml(t.board)}`;
+const _tkBoardChip=t=>`<span class="tk-board-dot" style="background:${cssColor(t.boardColor)}"></span>${escHtml(t.board)}`;
 function renderTasks(){
   const boards=taskBoards();
   renderTaskLegend(boards);
@@ -90,7 +90,7 @@ function renderTasks(){
   const split=_taskSplitDb();
 
   // Shared status palette/order — merge boards' status options by label.
-  const order=[]; const statusColor={}; const seen=new Set();
+  const order=[]; const statusColor=Object.create(null); const seen=new Set();
   const seeStatus=(label,color)=>{ if(label && !seen.has(label)){ seen.add(label); order.push(label); statusColor[label]=color; } };
   boards.forEach(b=>{ if(b.hidden) return; const sc=taskStatusCol(b.tbl);
     (sc.options||[]).forEach(o=>seeStatus(o.l,o.c)); });
@@ -118,7 +118,7 @@ function _tkStatusCol(c,rows,dest){
   const d=dest?`data-dest="${escAttr(dest)}"`:'';
   const items=rows.map(t=>_tkCard(t,c.chip?c.chip(t):'')).join('');
   return `<div class="tk-col">
-    <div class="tk-col-h"><span class="tk-col-dot" style="background:${c.color}"></span><span class="tk-col-nm">${escHtml(c.label)}</span><span class="tk-col-ct">${rows.length}</span>
+    <div class="tk-col-h"><span class="tk-col-dot" style="background:${cssColor(c.color)}"></span><span class="tk-col-nm">${escHtml(c.label)}</span><span class="tk-col-ct">${rows.length}</span>
       <button class="tk-col-add" data-status="${st}" ${d} onclick="tkOpenAdd(event,'top')" data-tip="Add a task">&#43;</button></div>
     <div class="tk-col-b">${items}<div class="tk-add" data-status="${st}" ${d} onclick="tkOpenAdd(event,'bottom')"><span class="tk-add-plus">&#43;</span> New task</div></div>
   </div>`;
@@ -126,7 +126,7 @@ function _tkStatusCol(c,rows,dest){
 /* Flat: one row of status columns; cards carry a board chip so sources stay distinct. */
 function _tkRenderByStatus(tasks,order,statusColor){
   const NO='__nostatus__';
-  const groups={}; tasks.forEach(t=>{ const k=t.status||NO; (groups[k]=groups[k]||[]).push(t); });
+  const groups=Object.create(null); tasks.forEach(t=>{ const k=t.status||NO; (groups[k]=groups[k]||[]).push(t); });
   const colKeys=order.slice(); if(groups[NO]&&groups[NO].length) colKeys.push(NO);
   return colKeys.map(s=>_tkStatusCol(
     {key:s,label:s===NO?'No status':s,color:s===NO?'var(--mu)':(statusColor[s]||'var(--mu)'),chip:_tkBoardChip},
@@ -158,7 +158,7 @@ function _tkRenderSectioned(tasks,boards,statusColor){
   const ord=_tkSecOrder();
   secs.sort((a,b)=>{ const ia=ord.indexOf(a.key), ib=ord.indexOf(b.key); return (ia<0?1e9:ia)-(ib<0?1e9:ib); });
   const collapsed=_tkSecCollapsed();
-  const byBoard={}; tasks.forEach(t=>{ (byBoard[t.boardId]=byBoard[t.boardId]||[]).push(t); });
+  const byBoard=Object.create(null); tasks.forEach(t=>{ (byBoard[t.boardId]=byBoard[t.boardId]||[]).push(t); });
   const NO='__nostatus__';
   return secs.map(sec=>{
     const secTasks=byBoard[sec.key]||[];
@@ -169,15 +169,15 @@ function _tkRenderSectioned(tasks,boards,statusColor){
       if(sec.tbl){ const sc=taskStatusCol(sec.tbl); colDefs=(sc.options||[]).map(o=>({key:o.l,label:o.l,color:o.c})); }
       else { const used=[...new Set(secTasks.map(t=>t.status).filter(Boolean))];
         colDefs=(used.length?used:TASK_DEFAULT_STATUSES.map(s=>s.l)).map(l=>({key:l,label:l,color:statusColor[l]||'var(--mu)'})); }
-      const groups={}; secTasks.forEach(t=>{ const k=t.status||NO; (groups[k]=groups[k]||[]).push(t); });
+      const groups=Object.create(null); secTasks.forEach(t=>{ const k=t.status||NO; (groups[k]=groups[k]||[]).push(t); });
       const colKeys=colDefs.slice(); if(groups[NO]&&groups[NO].length) colKeys.push({key:NO,label:'No status',color:'var(--mu)'});
       colsHtml=`<div class="tk-sec-cols">${colKeys.map(c=>_tkStatusCol(c,groups[c.key]||[],sec.key)).join('')}</div>`;
     }
-    const del=sec.tbl?`<button class="tk-sec-del" onclick="event.stopPropagation();tkDeleteBoard('${sec.key}')" data-tip="Delete this database">&#10005;</button>`:'';
-    return `<div class="tk-sec${isC?' tk-sec-collapsed':''}" data-key="${escAttr(sec.key)}" ondragover="tkSecDragOver(event)" ondrop="tkSecDrop(event,'${escAttr(sec.key)}')">
-      <div class="tk-sec-h" draggable="true" ondragstart="tkSecDragStart(event,'${escAttr(sec.key)}')" ondragend="tkSecDragEnd()">
-        <button class="tk-sec-chev${isC?' collapsed':''}" onclick="event.stopPropagation();tkToggleSec('${escAttr(sec.key)}')" title="${isC?'Expand':'Collapse'}">&#9662;</button>
-        <span class="tk-col-dot" style="background:${sec.color}"></span><span class="tk-sec-nm">${escHtml(sec.label)}</span><span class="tk-col-ct">${secTasks.length}</span>${del}
+    const del=sec.tbl?`<button class="tk-sec-del" onclick="event.stopPropagation();tkDeleteBoard('${escJs(sec.key)}')" data-tip="Delete this database">&#10005;</button>`:'';
+    return `<div class="tk-sec${isC?' tk-sec-collapsed':''}" data-key="${escAttr(sec.key)}" ondragover="tkSecDragOver(event)" ondrop="tkSecDrop(event,'${escJs(sec.key)}')">
+      <div class="tk-sec-h" draggable="true" ondragstart="tkSecDragStart(event,'${escJs(sec.key)}')" ondragend="tkSecDragEnd()">
+        <button class="tk-sec-chev${isC?' collapsed':''}" onclick="event.stopPropagation();tkToggleSec('${escJs(sec.key)}')" title="${isC?'Expand':'Collapse'}">&#9662;</button>
+        <span class="tk-col-dot" style="background:${cssColor(sec.color)}"></span><span class="tk-sec-nm">${escHtml(sec.label)}</span><span class="tk-col-ct">${secTasks.length}</span>${del}
         <span class="tk-sec-grip" title="Drag to reorder">⠿</span>
       </div>${colsHtml}
     </div>`;

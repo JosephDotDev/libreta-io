@@ -5,6 +5,7 @@
   "description": "Libreta \u2014 a local-first personal workspace. The web app itself has no build step; this package only pulls in the Tauri CLI that wraps it into a desktop app.",
   "license": "MIT",
   "scripts": {
+    "test:security": "node tests/security/run.js",
     "desktop:dev": "tauri dev",
     "desktop:build": "tauri build",
     "tauri": "tauri"

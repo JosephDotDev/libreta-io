@@ -30,7 +30,7 @@ function renderMathInto(host, src){
   if(!host) return;
   src=(src||'').trim();
   if(!src){ host.innerHTML='<span class="bk-math-ph">Click to add an equation…</span>'; return; }
-  const draw=()=>{ try{ window.katex.render(src, host, {displayMode:true, throwOnError:false, errorColor:'#C45454'}); }
+  const draw=()=>{ try{ window.katex.render(src, host, {displayMode:true, throwOnError:false, errorColor:'#C45454', maxSize:50, maxExpand:500, trust:false}); }
     catch(e){ host.textContent=''; host.innerHTML='<span class="bk-math-err">Invalid LaTeX</span>'; } };
   if(window.katex){ draw(); return; }
   host.innerHTML='<span class="bk-math-ph">Loading…</span>';

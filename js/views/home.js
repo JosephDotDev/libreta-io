@@ -134,7 +134,7 @@ function homeSectionHtml(key,cfg){
     <span class="home-sec-grip" draggable="true" ondragstart="homeDragStart(event,'${key}')" ondragend="homeDragEnd()" title="Drag to move / stack">⠿</span>
     <div class="home-sec-head-l" onclick="homeToggleCollapse('${key}')">
       <span class="home-sec-chev${collapsed?' collapsed':''}">&#9662;</span>
-      <span class="home-sec-title">${HOME_TITLES[key]||key}</span>
+      <span class="home-sec-title">${escHtml(HOME_TITLES[key]||key)}</span>
     </div>
     <div class="home-sec-ctrls">
       <button onclick="event.stopPropagation();homeHideSection('${key}')" title="Hide section"><svg viewBox="0 0 16 16"><path d="M1 8s2.5-4.5 7-4.5S15 8 15 8s-2.5 4.5-7 4.5S1 8 1 8z"/><circle cx="8" cy="8" r="2"/></svg></button>
@@ -309,7 +309,7 @@ function renderDocTree(g, all){
   const visible=new Set();
   matched.forEach(id=>{ let cur=DB.getDoc(id); const seen=new Set();
     while(cur&&!seen.has(cur.id)){ visible.add(cur.id); seen.add(cur.id); cur=(cur.meta&&cur.meta.parent)?DB.getDoc(cur.meta.parent):null; } });
-  const byParent={};
+  const byParent=Object.create(null);
   all.forEach(d=>{ if(!visible.has(d.id)) return;
     const p=(d.meta&&d.meta.parent&&visible.has(d.meta.parent))?d.meta.parent:'root';
     (byParent[p]=byParent[p]||[]).push(d); });

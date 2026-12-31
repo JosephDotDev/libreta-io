@@ -3,7 +3,7 @@
 ═══════════════════════════════════════════════ */
 const FILT={documents:[],alldocs:[]};
 function collectFilterProps(){
-  const map={};
+  const map=Object.create(null);
   DB.getDocs().forEach(d=>(d.props||[]).forEach(p=>{
     if(!['select','checkbox','date'].includes(p.type)) return;
     if(!map[p.name]) map[p.name]={name:p.name,type:p.type,opts:new Set()};
@@ -51,14 +51,13 @@ function renderFilterPop(){
         : [['true','Checked'],['false','Unchecked']];
     rows.forEach(([v,lbl])=>{
       const on=cond&&cond.values.includes(v);
-      html+=`<div class="filt-opt${on?' on':''}" onclick="toggleFilterVal('${escAttr(pr.name)}','${pr.type}','${escAttr(v)}')"><span class="filt-box">${on?'&#10003;':''}</span>${escHtml(lbl)}</div>`;
+      html+=`<div class="filt-opt${on?' on':''}" onclick="toggleFilterVal('${escJs(pr.name)}','${escJs(pr.type)}','${escJs(v)}')"><span class="filt-box">${on?'&#10003;':''}</span>${escHtml(lbl)}</div>`;
     });
   });
   html+=`</div>`;
   if(conds.length) html+=`<div style="padding:8px 12px;border-top:1px solid var(--bd)"><button class="pe-db" style="width:100%" onclick="clearFilters()">Clear all filters</button></div>`;
   document.getElementById('filter-pop').innerHTML=html;
 }
-function escAttr(s){return String(s).replace(/\\/g,'\\\\').replace(/"/g,'&quot;').replace(/'/g,"\\'")}
 function toggleFilterVal(name,type,val){
   const scope=S.filterScope; const arr=FILT[scope];
   let cond=arr.find(c=>c.name===name);
@@ -87,7 +86,7 @@ function renderFilterUI(scope,btnId,chipsId){
       if(c.type==='checkbox') val=(v==='true'?'Checked':'Unchecked');
       else if(c.type==='date') val=(v==='__any__'?'Has a date':v==='__none__'?'No date':fmtFilterDate(v));
       const lbl=`${c.name}: ${val}`;
-      return `<span class="filt-chip">${escHtml(lbl)}<button onclick="removeFilterVal('${escAttr(scope)}','${escAttr(c.name)}','${c.type}','${escAttr(v)}')" title="Remove">&times;</button></span>`;
+      return `<span class="filt-chip">${escHtml(lbl)}<button onclick="removeFilterVal('${escJs(scope)}','${escJs(c.name)}','${escJs(c.type)}','${escJs(v)}')" title="Remove">&times;</button></span>`;
     }).join('')).join('');
     cont.style.display=conds.length?'flex':'none';
   }

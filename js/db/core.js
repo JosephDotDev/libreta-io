@@ -178,7 +178,7 @@ let _colPop=null;
 function idbColPop(rect,opts){
   _colPop={type:opts.type||'text',onSave:opts.onSave,onDelete:opts.onDelete};
   const pop=document.getElementById('idb-colpop');
-  pop.innerHTML=`<div class="idb-cp-lbl">${opts.title||'Property'}</div>
+  pop.innerHTML=`<div class="idb-cp-lbl">${escHtml(opts.title||'Property')}</div>
     <input class="idb-cp-name" placeholder="Property name" value="${escAttr(opts.name||'')}" onkeydown="if(event.key==='Enter'){event.preventDefault();idbColPopSave();}else if(event.key==='Escape'){idbColPopClose();}">
     <div class="idb-cp-lbl">Type</div>
     <div class="idb-cp-types">${IDB_COL_TYPES.map(t=>`<button class="idb-cp-type${t.t===_colPop.type?' on':''}" data-t="${t.t}" onclick="idbColPopType('${t.t}')"><span style="width:13px;display:inline-block;text-align:center">${t.ico}</span>${t.lbl}</button>`).join('')}</div>

@@ -27,12 +27,12 @@ function idbBoardView(blk,tbl){
       const titleEd=_idbEditTitleRow===r.id
         ? `<span class="idb-ed idb-card-title-ed" contenteditable="true" data-ph="Untitled" onmousedown="event.stopPropagation()" onclick="event.stopPropagation()" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}" onblur="idbBoardTitleCommit('${blk.id}','${r.id}','${titleColId}',this.innerText.trim())">${rawTitle}</span>`
         : `<span class="idb-card-title">${rawTitle||'<span class="idb-mu">Untitled</span>'}</span>`;
-      return `<div class="idb-card" data-rid="${r.id}" style="--lane:${g.color}" draggable="true" ondragstart="idbCardDragStart(event,'${blk.id}','${r.id}')" ondragend="idbCardDragEnd()" onclick="idbOpenRow('${blk.id}','${r.id}')"><button class="idb-card-del" onclick="event.stopPropagation();idbDelRow('${blk.id}','${r.id}')" data-tip="Delete">&#10005;</button>${cover}<div class="idb-card-t">${idbRowIcon(r)}${titleEd}</div>${meta?`<div class="idb-card-m">${meta}</div>`:''}</div>`;
+      return `<div class="idb-card" data-rid="${r.id}" style="--lane:${cssColor(g.color)}" draggable="true" ondragstart="idbCardDragStart(event,'${blk.id}','${r.id}')" ondragend="idbCardDragEnd()" onclick="idbOpenRow('${blk.id}','${r.id}')"><button class="idb-card-del" onclick="event.stopPropagation();idbDelRow('${blk.id}','${r.id}')" data-tip="Delete">&#10005;</button>${cover}<div class="idb-card-t">${idbRowIcon(r)}${titleEd}</div>${meta?`<div class="idb-card-m">${meta}</div>`:''}</div>`;
     }).join('');
     const more=idbBoardMore(blk,gk,rows.length,shownRows.length);
-    return `<div class="idb-bcol" data-key="${escHtml(g.key)}" style="--lane:${g.color}" ondragover="idbCardDragOverCol(event)" ondragleave="idbBcolDragLeave(event)" ondrop="idbCardDropToCol(event,'${blk.id}','${escAttr(g.key)}')"><div class="idb-bcol-h${g.key?' movable" title="Drag to reorder lanes" onpointerdown="idbLaneDown(event,\''+blk.id+'\')':''}"><span class="idb-dd-dot" style="background:${g.color}"></span>${g.key
-        ? `<span class="idb-bcol-name" title="Click to rename" onclick="idbLaneRenameStart(event,this,'${blk.id}','${groupCol.id}','${escAttr(g.key)}')">${escHtml(g.label)}</span>`
-        : `<span class="idb-bcol-name none">${escHtml(g.label)}</span>`}<span class="idb-bcol-ct">${rows.length}</span></div><div class="idb-bcol-b">${cards}${more}<div class="idb-bcard-add" onclick="idbBoardAddRow('${blk.id}','${groupCol.id}','${escAttr(g.key)}')"><span class="np-pill">+ New Page</span></div></div></div>`;
+    return `<div class="idb-bcol" data-key="${escHtml(g.key)}" style="--lane:${cssColor(g.color)}" ondragover="idbCardDragOverCol(event)" ondragleave="idbBcolDragLeave(event)" ondrop="idbCardDropToCol(event,'${blk.id}','${escJs(g.key)}')"><div class="idb-bcol-h${g.key?' movable" title="Drag to reorder lanes" onpointerdown="idbLaneDown(event,\''+blk.id+'\')':''}"><span class="idb-dd-dot" style="background:${cssColor(g.color)}"></span>${g.key
+        ? `<span class="idb-bcol-name" title="Click to rename" onclick="idbLaneRenameStart(event,this,'${blk.id}','${groupCol.id}','${escJs(g.key)}')">${escHtml(g.label)}</span>`
+        : `<span class="idb-bcol-name none">${escHtml(g.label)}</span>`}<span class="idb-bcol-ct">${rows.length}</span></div><div class="idb-bcol-b">${cards}${more}<div class="idb-bcard-add" onclick="idbBoardAddRow('${blk.id}','${groupCol.id}','${escJs(g.key)}')"><span class="np-pill">+ New Page</span></div></div></div>`;
   }).join('');
   return `<div class="idb-board">${colsH}</div>`;
 }
@@ -43,10 +43,10 @@ function idbBoardMore(blk,gk,total,shown){
   const parts=[];
   if(shown<total){
     const next=Math.min(ps,total-shown);
-    parts.push(`<button class="idb-bmore-b" onclick="idbGrpShowMore('${blk.id}','${escAttr(gk)}')">Show ${next} more</button>`);
-    parts.push(`<button class="idb-bmore-b sec" onclick="idbGrpShowAll('${blk.id}','${escAttr(gk)}')">All ${total}</button>`);
+    parts.push(`<button class="idb-bmore-b" onclick="idbGrpShowMore('${blk.id}','${escJs(gk)}')">Show ${next} more</button>`);
+    parts.push(`<button class="idb-bmore-b sec" onclick="idbGrpShowAll('${blk.id}','${escJs(gk)}')">All ${total}</button>`);
   }
-  if(shown>ps) parts.push(`<button class="idb-bmore-b sec" onclick="idbGrpShowLess('${blk.id}','${escAttr(gk)}')">Show less</button>`);
+  if(shown>ps) parts.push(`<button class="idb-bmore-b sec" onclick="idbGrpShowLess('${blk.id}','${escJs(gk)}')">Show less</button>`);
   if(!parts.length) return '';
   return `<div class="idb-bmore"><span class="idb-bmore-ct">${Math.min(shown,total)} of ${total}</span>${parts.join('')}</div>`;
 }
@@ -183,7 +183,7 @@ function idbBoardTitleCommit(blockId,rowId,colId,val){
 function idbCardMeta(r,c){
   const v=r.cells[c.id]; if(!v||(Array.isArray(v)&&!v.length))return'';
   if(c.type==='multiselect')return idbMsChips(c,v);
-  if(isSelectish(c)){const o=(c.options||[]).find(x=>x.l===v);const cc=o?o.c:'#888';return c.type==='status'?`<span class="idb-status"><span class="idb-status-dot" style="background:${cc}"></span>${escHtml(v)}</span>`:`<span class="chip" style="background:${cc}22;color:${cc}">${escHtml(v)}</span>`;}
+  if(isSelectish(c)){const o=(c.options||[]).find(x=>x.l===v);const cc=o?safeCssColor(o.c):'#888888';return c.type==='status'?`<span class="idb-status"><span class="idb-status-dot" style="background:${cc}"></span>${escHtml(v)}</span>`:`<span class="chip" style="background:${cc}22;color:${cc}">${escHtml(v)}</span>`;}
   if(c.type==='date')return `<span class="idb-card-d">${new Date(v+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'})}</span>`;
   if(c.type==='checkbox')return `<span class="idb-card-d">\u2713</span>`;
   return `<span class="idb-card-d">${escHtml(String(v).slice(0,28))}</span>`;
