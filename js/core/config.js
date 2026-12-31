@@ -310,10 +310,10 @@ function updCfgUI(){
       const bg=tv.bg||'#111', sur=tv.sur||'#222', sur2=tv.sur2||sur,
             ac=(k==='custom'?(c.ac||tv.ac):tv.ac)||'#888', docs=tv.c_docs||'#4D88E8', gr=tv.gr||'#5DC27A', go=tv.go||'#D4A83C';
       return`<button class="t-card${k===tn?' on':''}" onclick="setTheme('${k}')" title="${lbl}">
-        <span class="t-prev" style="background:${bg}">
-          <span class="t-bar" style="background:${sur2};width:60%"></span>
-          <span class="t-bar" style="background:${sur};width:84%"></span>
-          <span class="t-dots"><i style="background:${ac}"></i><i style="background:${docs}"></i><i style="background:${gr}"></i><i style="background:${go}"></i></span>
+        <span class="t-prev" style="background:${cssColor(bg)}">
+          <span class="t-bar" style="background:${cssColor(sur2)};width:60%"></span>
+          <span class="t-bar" style="background:${cssColor(sur)};width:84%"></span>
+          <span class="t-dots"><i style="background:${cssColor(ac)}"></i><i style="background:${cssColor(docs)}"></i><i style="background:${cssColor(gr)}"></i><i style="background:${cssColor(go)}"></i></span>
         </span>
         <span class="t-name">${lbl}${k===tn?'<span class="t-check">&#10003;</span>':''}${del}</span>
       </button>`;
@@ -334,6 +334,8 @@ function updCfgUI(){
   // "This page" tab via renderPageSettings, not in this Workspace pane.)
   const om=c.openMode||'peek';
   document.querySelectorAll('.cfg-opt[data-om]').forEach(b=>b.classList.toggle('on',b.dataset.om===om));
+  const lp=c.linkPreviews==='on'?'on':'off';
+  document.querySelectorAll('.cfg-opt[data-linkprev]').forEach(b=>b.classList.toggle('on',b.dataset.linkprev===lp));
   // Zoom buttons
   const zoom=c.zoom||'1.1';
   document.querySelectorAll('.zoom-btn').forEach(b=>b.classList.toggle('on',b.dataset.zoom===zoom));
@@ -410,7 +412,7 @@ const _customFontFaces=new Set(); // keys whose FontFace bytes are already loadi
 /* Add the picker entry synchronously so it shows up immediately; loading the glyphs
    is async (font swaps in when ready). */
 function registerCustomFont(cf){
-  if(!cf||!cf.key) return;
+  if(!cf||!/^cf_[A-Za-z0-9]{1,40}$/.test(cf.key||'')) return;   // the key becomes a CSS family name
   FONTS[cf.key]={lbl:cf.name||'Custom font',grp:'Custom',stack:`'${cf.key}',var(--fs-fallback,system-ui),sans-serif`,hw:[700,600,600],bw:400,dw:600,custom:true,ref:cf.ref};
   loadCustomFontFace(cf.key,cf.ref);
 }

@@ -148,6 +148,30 @@ const Cloud = (()=>{
     sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth:{ detectSessionInUrl:false } });
     return sb;
   }
+  /* A second client, only for the Google round trip, using PKCE: this window keeps a
+     one-time secret and the address we return to carries just a code that is useless
+     without it. So a link someone else made can't sign this browser in, and another app
+     that also claims libreta:// can't use what it intercepts. (Emailed links can't work
+     this way — they are often opened in a different browser — see _adoptEmailLink.) */
+  const OAUTH_KEY='libreta-oauth';
+  let _oauthSb=null;
+  const _oauthStore=()=> (typeof IS_NATIVE!=='undefined'&&IS_NATIVE) ? localStorage : sessionStorage;
+  function oauthClient(){
+    if(!_oauthSb) _oauthSb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth:{
+      flowType:'pkce', detectSessionInUrl:false, persistSession:true, autoRefreshToken:false, storage:_oauthStore(), storageKey:OAUTH_KEY } });
+    return _oauthSb;
+  }
+  /* Swap a returned code for a session and hand it to the main client. */
+  async function _adoptOAuthCode(code){
+    try{
+      const { data, error } = await oauthClient().auth.exchangeCodeForSession(String(code));
+      const s = data && data.session;
+      if(error || !s){ console.warn('[cloud] the sign-in code was refused', error); return null; }
+      const res = await sb.auth.setSession({ access_token:s.access_token, refresh_token:s.refresh_token });
+      return res.error ? null : res.data.session;
+    }catch(e){ console.warn('[cloud] the sign-in code could not be used', e); return null; }
+    finally{ try{ const st=_oauthStore(); Object.keys(st).filter(k=>k.indexOf(OAUTH_KEY)===0).forEach(k=>st.removeItem(k)); }catch(e){} }
+  }
 
   /* ── boot: called by init.js after DB.load(). NEVER gates the app and never
         blocks on a signed-out user — Libreta is perfectly usable with no account.
@@ -157,8 +181,8 @@ const Cloud = (()=>{
     if(folderMode() || !client()) return;
     // A sign-in / magic-link / password-reset return: turn the captured tokens into
     // the stored session before reading it. (The URL was already scrubbed.)
-    const recovery = !!(cb && cb.type==='recovery');
-    if(cb) await _adoptAuthCallback(cb);
+    const adopted = cb ? await _adoptAuthCallback(cb) : false;
+    const recovery = adopted && cb.type==='recovery';
     let session=null;
     try{ ({ data:{ session } } = await sb.auth.getSession()); }
     catch(e){ console.warn('[cloud] could not read the session',e); return; }
@@ -192,12 +216,77 @@ const Cloud = (()=>{
 
   /* Turn a live session into a running sync. */
   async function startSync(){
+    if(!await _bindAccount()) return false;   // a different account than last time: ask before mixing notes
     await pull();              // bring the cloud copy down
     purgeStaleMonolith();      // one-time: drop the obsolete state.json once on records mode
     installAutosync();         // watch for local changes to push back up
     installRealtime();         // cross-device push notifications
     startPoll();               // slow fallback poll for events Realtime missed
     mountStatusChip();
+    return true;
+  }
+
+  /* ── Which account do this device's notes belong to? ──
+     Sync merges what is on the device with what is in the account. That is right the
+     first time someone signs in, and wrong when a second person signs in on the same
+     computer: the first person's notes would be uploaded to the second one's account.
+     So remember the account, and stop to ask when it changes. */
+  const BOUND_UID='libreta_sync_uid', BOUND_EMAIL='libreta_sync_email';
+  const _SYNC_STATE=['libreta_sync_manifest','libreta_cloudTs','libreta_blob_known','libreta_kv_mtime','libreta_unpushed','libreta_monolith_purged'];
+  async function _bindAccount(){
+    let bound=null, email=''; try{ bound=localStorage.getItem(BOUND_UID); email=localStorage.getItem(BOUND_EMAIL)||''; }catch(e){}
+    if(bound && bound!==user.id){
+      let choice='replace';
+      if(hasLocalData() || localStorage.getItem('folio_trash') || localStorage.getItem('folio_home_doc')) choice=await showAccountGate(email);
+      if(choice==='cancel'){ await _signOutHere(); user=null; const g=document.getElementById('auth-gate'); if(g) g.remove(); return false; }
+      showLoadingGate();
+      if(choice==='replace') await _clearDeviceNotes();
+      _SYNC_STATE.forEach(k=>{ try{ _rawRemove.call(localStorage,k); }catch(e){} });   // what was synced belonged to the other account
+    }
+    try{ _rawSet.call(localStorage,BOUND_UID,user.id); _rawSet.call(localStorage,BOUND_EMAIL,user.email||''); }catch(e){}
+    return true;
+  }
+  /* Empty this device's workspace without touching any account. */
+  async function _clearDeviceNotes(){
+    DB._suppress=true;
+    try{
+      Object.keys(localStorage).filter(k=>k.indexOf('folio_')===0).forEach(k=>_rawRemove.call(localStorage,k));
+      await Persist.putAllDocs([]); await Persist.putAllTbls([]);
+      for(const id of await IDB.keys()) await IDB.del(id);
+      await DB.load();
+    }finally{ DB._suppress=false; }
+    if(typeof applyCfg==='function') applyCfg();
+  }
+  async function _signOutHere(){ try{ if(sb) await sb.auth.signOut({ scope:'local' }); }catch(e){} }
+
+  /* A small question over the app. `choices` is [{id,label,main?}]; resolves with the id.
+     The first choice is the safe one: it is focused, and Escape picks it. */
+  function _askGate(title, lines, choices){
+    return new Promise(resolve=>{
+      const old=document.getElementById('auth-gate'); if(old) old.remove();
+      const wrap=document.createElement('div'); wrap.id='auth-gate';
+      wrap.setAttribute('role','alertdialog'); wrap.setAttribute('aria-modal','true');
+      wrap.innerHTML=`<div class="ag-card"><div class="ag-logo">Libre<span>ta</span></div>
+        <div class="ag-sub" style="font-weight:600">${escHtml(title)}</div>
+        ${lines.map(l=>`<div class="ag-sub">${escHtml(l)}</div>`).join('')}
+        ${choices.map((c,i)=>`<button type="button" class="${i?'ag-link':'ag-btn'}" style="display:block;width:100%;margin:${i?'10px':'16px'} 0 0" data-i="${i}">${escHtml(c.label)}</button>`).join('')}</div>`;
+      const done=i=>{ document.removeEventListener('keydown',esc,true); wrap.remove(); resolve(choices[i].id); };
+      const esc=e=>{ if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); done(0); } };
+      wrap.addEventListener('click',e=>{ const b=e.target.closest('button[data-i]'); if(b) done(+b.dataset.i); });
+      document.addEventListener('keydown',esc,true);
+      document.body.appendChild(wrap); wrap.querySelector('button').focus();
+    });
+  }
+  function showAccountGate(prevEmail){
+    const now=user.email||'this account', was=prevEmail||'another account';
+    return _askGate('This device already holds notes from '+was,[
+      'You’re signing in as '+now+'. What should happen to the notes on this device?',
+      'Removing them clears this device only. Notes already synced stay in '+was+(isDirty()?'. Some recent changes here have not been synced and would be lost.':'.'),
+    ],[
+      {id:'cancel', label:'Don’t sign in'},
+      {id:'replace',label:'Remove them and open '+now},
+      {id:'merge',  label:'Copy them into '+now},
+    ]);
   }
 
   /* Settings → "Sign in to sync". Opens the account card on demand; resolves
@@ -211,9 +300,9 @@ const Cloud = (()=>{
     const u = await showAuthGate(false);
     if(!u) return false;                     // cancelled
     user = u;
-    await startSync();
+    const ok = await startSync();
     if(typeof renderAccountStatus==='function') renderAccountStatus();
-    return true;
+    return ok;
   }
 
   /* ── PULL: download the remote snapshot and apply it locally.
@@ -289,13 +378,14 @@ const Cloud = (()=>{
       // localStorage singleton. Parse the canonical keys out and route them to the adapter.
       let docsArr=null, tblsArr=null;
       for(const [k,v] of Object.entries(snap.keys)){
+        if(typeof v!=='string') continue;
         if(k==='folio_docs'){   try{ docsArr=JSON.parse(v)||[]; }catch(e){ docsArr=[]; } continue; }
         if(k==='folio_tables'){ try{ tblsArr=JSON.parse(v)||[]; }catch(e){ tblsArr=[]; } continue; }
-        _rawSet.call(localStorage,k,v);
+        const c=cleanSetting(k,v); if(c!==null) _rawSet.call(localStorage,k,c);
       }
-      if(docsArr!==null) await Persist.putAllDocs(docsArr);
-      if(tblsArr!==null) await Persist.putAllTbls(tblsArr);
-      if(snap.images){ for(const [id,du] of Object.entries(snap.images)){ try{ await IDB.put(id, dataURLtoBlob(du)); }catch(e){} } }
+      if(docsArr!==null) await Persist.putAllDocs(cleanAll(docsArr,cleanDoc));
+      if(tblsArr!==null) await Persist.putAllTbls(cleanAll(tblsArr,cleanTbl));
+      if(snap.images){ for(const [id,du] of Object.entries(snap.images)){ if(!isBlobRef(id)) continue; try{ await IDB.put(id, dataURLtoBlob(du)); }catch(e){} } }
       await DB.load();   // refresh the in-memory cache to match what we just wrote
     }finally{ _pulling=false; DB._suppress=false; }
   }
@@ -451,12 +541,16 @@ const Cloud = (()=>{
 
   /* Subscribe to a Supabase Realtime broadcast channel scoped to this user.
      When another device pushes it sends a pulse; we pull immediately. */
+  const PULSE_GAP_MS=4000; let _pulse=0, _pulseAt=0;
   function installRealtime(){
     if(!sb) return;
     try{
       _realtimeChannel = sb.channel(`workspace:${user.id}`)
         .on('broadcast',{ event:'push' },({ payload })=>{
-          if(!activelyEditing() && payload?.updatedAt !== getCloudTs()) pullInPlace();
+          if(payload?.updatedAt === getCloudTs() || _pulse) return;
+          // At most one pull every few seconds, however many pulses arrive.
+          const wait=Math.max(0, _pulseAt+PULSE_GAP_MS-Date.now());
+          _pulse=setTimeout(()=>{ _pulse=0; _pulseAt=Date.now(); if(!activelyEditing()) pullInPlace(); }, wait);
         })
         .subscribe();
     }catch(e){ console.warn('[cloud] realtime init failed',e); }
@@ -486,21 +580,53 @@ const Cloud = (()=>{
     return cb;
   }
   async function _adoptAuthCallback(cb){
-    if(cb.access_token && cb.refresh_token){
-      try{
-        const { error } = await sb.auth.setSession({ access_token:cb.access_token, refresh_token:cb.refresh_token });
-        if(!error) return true;
-        console.warn('[cloud] the sign-in link could not be used', error);
-      }catch(e){ console.warn('[cloud] the sign-in link could not be used', e); }
-      if(typeof toast==='function') toast('That sign-in link has expired or was already used — please sign in again.',{type:'warn',ms:6000});
+    if(cb.code){                              // back from Google
+      if(await _adoptOAuthCode(cb.code)) return true;
+      if(typeof toast==='function') toast('Sign-in didn’t complete — please try again.',{type:'warn',ms:6000});
       return false;
     }
+    if(cb.access_token && cb.refresh_token) return _adoptEmailLink(cb);
     const desc = cb.error_description || cb.error;
     if(desc){
       console.warn('[cloud] sign-in returned an error:', cb.error_code||'', desc);
-      if(typeof toast==='function') toast('Sign-in didn’t complete: '+String(desc).replace(/\+/g,' '),{type:'warn',ms:7000});
+      // The text comes from the address bar, so anyone can write it: show our own words.
+      if(typeof toast==='function') toast(/expired|invalid/i.test(cb.error_code||desc) ? 'That sign-in link has expired or was already used — please sign in again.' : 'Sign-in didn’t complete — please try again.',{type:'warn',ms:7000});
     }
     return false;
+  }
+  /* An emailed link (magic link, sign-up confirmation, password reset) carries a whole
+     session in the address. Anyone can put THEIR session in such a link: open it and you
+     would be signed in as them, and your notes uploaded to their account. So find out
+     whose it is first, and only go ahead unasked when this browser asked for a link for
+     that very address, or is already signed in as that user. */
+  const PENDING_KEY='libreta_auth_pending';
+  function _expectLink(email){ try{ localStorage.setItem(PENDING_KEY, JSON.stringify({ email:String(email).trim().toLowerCase(), at:Date.now() })); }catch(e){} }
+  function _linkExpected(email){
+    try{ const p=JSON.parse(localStorage.getItem(PENDING_KEY)||'null'); return !!p && !!email && p.email===String(email).toLowerCase() && Date.now()-p.at<864e5; }catch(e){ return false; }
+  }
+  async function _adoptEmailLink(cb){
+    const expired=()=>{ if(typeof toast==='function') toast('That sign-in link has expired or was already used — please sign in again.',{type:'warn',ms:6000}); return false; };
+    let who=null, current=null;
+    try{ const { data, error } = await sb.auth.getUser(cb.access_token); if(error) throw error; who=data.user; }
+    catch(e){ console.warn('[cloud] the sign-in link could not be used', e); return expired(); }
+    if(!who) return expired();
+    try{ const { data } = await sb.auth.getSession(); current=data.session&&data.session.user; }catch(e){}
+    const same = !!current && current.id===who.id;
+    if(!same && !(!current && _linkExpected(who.email))){
+      const pick = await _askGate('Sign in as '+(who.email||'this account')+'?',[
+        'You opened a link that signs you in to Libreta as '+(who.email||'an account')+(current?', replacing '+(current.email||'your current account'):'')+'. The notes on this device may then be copied into that account.',
+        'If you didn’t ask for this link, or that isn’t your email address, don’t continue.',
+      ],[ {id:'no',label:'Don’t sign in'}, {id:'yes',label:'Yes, that’s my account'} ]);
+      if(pick!=='yes') return false;
+    }
+    if(user && user.id!==who.id) await _signOutHere();
+    try{
+      const { error } = await sb.auth.setSession({ access_token:cb.access_token, refresh_token:cb.refresh_token });
+      if(error) throw error;
+    }catch(e){ console.warn('[cloud] the sign-in link could not be used', e); return expired(); }
+    try{ localStorage.removeItem(PENDING_KEY); }catch(e){}
+    if(user && user.id!==who.id){ location.reload(); return new Promise(()=>{}); }   // sync is running for someone else: start clean
+    return true;
   }
   /* ───────────────────────── Password recovery ───────────────────────── */
   /* "Set a new password" page. Reuses the #auth-gate styling. Resolves with the
@@ -514,8 +640,8 @@ const Cloud = (()=>{
           <div class="ag-logo">Libre<span>ta</span></div>
           <div class="ag-sub">Choose a new password for your account.</div>
           <form id="rg-form" autocomplete="on">
-            <input id="rg-pass" type="password" placeholder="New password" autocomplete="new-password" required minlength="6">
-            <input id="rg-pass2" type="password" placeholder="Confirm new password" autocomplete="new-password" required minlength="6">
+            <input id="rg-pass" type="password" placeholder="New password" autocomplete="new-password" required minlength="8">
+            <input id="rg-pass2" type="password" placeholder="Confirm new password" autocomplete="new-password" required minlength="8">
             <div id="rg-err" class="ag-err"></div>
             <button id="rg-submit" type="submit" class="ag-btn">Update password</button>
           </form>
@@ -526,11 +652,14 @@ const Cloud = (()=>{
       $('#rg-form').onsubmit=async ev=>{
         ev.preventDefault();
         const p1=$('#rg-pass').value, p2=$('#rg-pass2').value;
+        if(!pwStrong(p1)){ err('Use at least 8 characters, with upper and lower case, a number and a symbol.'); return; }
         if(p1!==p2){ err('Those passwords don’t match.'); return; }
         $('#rg-submit').disabled=true; err('');
         try{
           const { data, error } = await sb.auth.updateUser({ password:p1 });
           if(error){ err(error.message); $('#rg-submit').disabled=false; return; }
+          // Whoever knew the old password may still be signed in somewhere.
+          try{ await sb.auth.signOut({ scope:'others' }); }catch(e){}
           showLoadingGate();           // keep the cover up while the app pulls + renders
           resolve(data.user);
         }catch(e){ err('Something went wrong. Try again.'); $('#rg-submit').disabled=false; }
@@ -680,13 +809,16 @@ const Cloud = (()=>{
       const appReturnUrl = ()=> window.location.origin + window.location.pathname.replace(/index\.html$/,'');
       const emailReturnUrl = ()=> NATIVE ? LIBRETA_WEB_URL : appReturnUrl();
 
+      /* Google otherwise reuses whichever account it saw last, without asking — confusing,
+         and on a shared computer it can be somebody else's. Always show the picker. */
+      const PICK_ACCOUNT = { prompt:'select_account' };
       /* One-tap OAuth. On the web, signInWithOAuth redirects the whole page and
          boot() picks the session out of the URL on the way back. */
       async function oauth(provider){
         err('');
         try{
           if(NATIVE) return await oauthNative(provider);
-          const { error } = await sb.auth.signInWithOAuth({ provider, options:{ redirectTo: appReturnUrl() } });
+          const { error } = await oauthClient().auth.signInWithOAuth({ provider, options:{ redirectTo: appReturnUrl(), queryParams:PICK_ACCOUNT } });
           if(error) err(error.message);   // e.g. provider not yet enabled in Supabase
         }catch(e){ err('Could not start sign-in. Try again.'); }
       }
@@ -697,7 +829,7 @@ const Cloud = (()=>{
       async function oauthNative(provider){
         if(typeof onDeepLink!=='function'){ err('This build can’t receive the sign-in callback. Use email and password below.'); return; }
         let data, error;
-        try{ ({ data, error } = await sb.auth.signInWithOAuth({ provider, options:{ redirectTo: NATIVE_REDIRECT, skipBrowserRedirect:true } })); }
+        try{ ({ data, error } = await oauthClient().auth.signInWithOAuth({ provider, options:{ redirectTo: NATIVE_REDIRECT, skipBrowserRedirect:true, queryParams:PICK_ACCOUNT } })); }
         catch(e){ err('Could not start sign-in. Try again.'); return; }
         if(error || !data || !data.url){ err(error ? error.message : 'Could not start sign-in.'); return; }
         let settled=false, unlisten=null;
@@ -705,10 +837,12 @@ const Cloud = (()=>{
           if(settled) return;
           const raw=(urls||[]).map(String).find(u=>u.indexOf(NATIVE_SCHEME)===0);
           if(!raw) return;                       // some other deep link — not ours
+          // Any app or web page can open a libreta:// address, so a bad one must not end
+          // the wait: keep listening for the real one.
+          const session=await sessionFromCallback(raw);
+          if(!session||settled){ if(!settled) err('Sign-in didn’t complete. Try again, or use email and password.'); return; }
           settled=true;
           if(unlisten) try{ unlisten(); }catch(e){}
-          const session=await sessionFromCallback(raw);
-          if(!session){ err('Sign-in didn’t complete. Try again, or use email and password.'); return; }
           showLoadingGate();
           resolve(session.user);
         };
@@ -718,33 +852,21 @@ const Cloud = (()=>{
         openExternal(data.url);
       }
 
-      /* Turn the callback URL into a session. Supabase's implicit flow returns
-         tokens in the fragment and PKCE returns a code in the query; handle both so
-         a flowType change upstream can't silently break sign-in. */
+      /* Turn the callback URL into a session. Only a PKCE code is accepted: tokens in a
+         libreta:// address could have been put there by anyone. */
       async function sessionFromCallback(raw){
         try{
-          const u=new URL(raw);
-          const frag=new URLSearchParams((u.hash||'').replace(/^#/,''));
-          const access_token=frag.get('access_token'), refresh_token=frag.get('refresh_token');
-          if(access_token && refresh_token){
-            const { data, error }=await sb.auth.setSession({ access_token, refresh_token });
-            return error?null:data.session;
-          }
-          const code=u.searchParams.get('code');
-          if(code){
-            const { data, error }=await sb.auth.exchangeCodeForSession(code);
-            return error?null:data.session;
-          }
-          const desc=frag.get('error_description')||u.searchParams.get('error_description');
-          if(desc) console.warn('[cloud] the provider returned an error:', desc);
+          const u=new URL(raw), code=u.searchParams.get('code');
+          if(code) return await _adoptOAuthCode(code);
+          console.warn('[cloud] ignored a sign-in address without a code');
         }catch(e){ console.warn('[cloud] could not read the sign-in callback', e); }
         return null;
       }
       $('#ag-google').onclick=()=> oauth('google');
-      /* Cancel. Nothing is remembered — the app carries on exactly as it was. */
+      /* Cancel. Nothing is remembered — the app carries on exactly as it was. This is a
+         screen, not a pop-up: the button is the only way back, so a stray click beside the
+         form (or a text selection that ends there) can't throw away what was typed. */
       $('#ag-skip').onclick=()=>{ wrap.remove(); resolve(null); };
-      wrap.addEventListener('click', e=>{ if(e.target===wrap){ wrap.remove(); resolve(null); } });
-      document.addEventListener('keydown', function esc(e){ if(e.key==='Escape' && document.body.contains(wrap)){ wrap.remove(); resolve(null); document.removeEventListener('keydown',esc); } });
       // Apple button hidden for now — re-add a button with id="ag-apple" and
       // `$('#ag-apple').onclick=()=>oauth('apple')` once it's set up in Supabase.
       /* Passwordless magic link — works for new and existing users alike. */
@@ -755,6 +877,7 @@ const Cloud = (()=>{
         try{
           const { error } = await sb.auth.signInWithOtp({ email, options:{ emailRedirectTo: emailReturnUrl() } });
           if(error){ err(error.message); return; }
+          _expectLink(email);
           ok('Magic link sent — check your inbox to finish signing in.');
         }catch(e){ err('Could not send the link. Try again.'); }
       };
@@ -765,6 +888,7 @@ const Cloud = (()=>{
         try{
           const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: emailReturnUrl() });
           if(error){ err(error.message); return; }
+          _expectLink(email);
           ok(NATIVE ? 'Reset link sent. Set a new password in your browser, then sign in here with it.' : 'Reset link sent — check your inbox.');
         }catch(e){ err('Could not send the reset email. Try again.'); }
       };
@@ -796,6 +920,7 @@ const Cloud = (()=>{
           _authFails=0; _lockUntil=0;
           const session = data.session;
           if(!session){ // happens if email-confirmation is still ON
+            _expectLink(email);
             setMode('signin');
             ok('Account created — check your inbox to confirm your email, then sign in.');
             $('#ag-submit').disabled=false; return;
@@ -847,14 +972,14 @@ const Cloud = (()=>{
     // converge after a sync.
     const shortId=(user.id||'').slice(0,8);
     m.innerHTML=`
-      <div class="cm-email">${user.email}</div>
-      <div class="cm-diag">account <b>${shortId}</b></div>
+      <div class="cm-email">${escHtml(user.email)}</div>
+      <div class="cm-diag">account <b>${escHtml(shortId)}</b></div>
       <div class="cm-diag" id="cm-cloud">cloud …</div>
-      <div class="cm-diag">local <b>${(getCloudTs()||'—').replace('T',' ').slice(0,19)}</b></div>
+      <div class="cm-diag">local <b>${escHtml((getCloudTs()||'—').replace('T',' ').slice(0,19))}</b></div>
       <button class="cm-it" data-act="sync">Sync now</button>`;
     document.body.appendChild(m);
     // Fill in the live cloud timestamp asynchronously (cache-busted).
-    remoteInfo().then(ts=>{ const el=document.getElementById('cm-cloud'); if(el) el.innerHTML='cloud <b>'+(ts?ts.replace('T',' ').slice(0,19):'none')+'</b>'; });
+    remoteInfo().then(ts=>{ const el=document.getElementById('cm-cloud'); if(el) el.innerHTML='cloud <b>'+(ts?escHtml(String(ts).replace('T',' ').slice(0,19)):'none')+'</b>'; });
     m.addEventListener('click', async e=>{
       const act=e.target.dataset.act; if(!act) return;
       m.remove();
@@ -910,7 +1035,7 @@ const Cloud = (()=>{
   }
 
   /* Sign out — exposed so the Settings panel can host the control. */
-  async function signOut(){ try{ if(sb) await sb.auth.signOut(); }catch(e){} location.reload(); }
+  async function signOut(){ await _signOutHere(); location.reload(); }   // this device only
 
   /* Recursively list EVERY object under a storage prefix. Supabase's list() is one
      folder level at a time (folders come back as entries with no id), and paginated,
@@ -999,7 +1124,16 @@ const Cloud = (()=>{
   // the Storage patch). ISO strings sort lexicographically == chronologically.
   function _kvMtime(){ try{ return localStorage.getItem('libreta_kv_mtime')||'0'; }catch(e){ return '0'; } }
   function _bumpKvMtime(){ try{ _rawSet.call(localStorage,'libreta_kv_mtime', new Date().toISOString()); }catch(e){} }
-  function _applyKv(kv){ if(!kv) return; DB._suppress=true; try{ for(const [k,v] of Object.entries(kv)){ if(typeof v==='string') _rawSet.call(localStorage,k,v); } }finally{ DB._suppress=false; } }
+  /* Only the settings we ourselves upload, each cleaned: this record must not be able to
+     write any other key (the stored session, the folder path, the bound account…). */
+  function _applyKv(kv){ if(!kv) return; DB._suppress=true; try{ for(const k of _SYNC_KV_KEYS){ if(typeof kv[k]!=='string') continue; const c=cleanSetting(k,kv[k]); if(c!==null) _rawSet.call(localStorage,k,c); } }finally{ DB._suppress=false; } }
+  /* Keys become storage paths, record ids and file names; keep only well-formed ones. */
+  const _RECKEY=/^(doc|tbl):[A-Za-z0-9_-]{1,128}$/;
+  function _cleanManifest(m){
+    const side=o=>{ const out={}; if(o&&typeof o==='object') for(const k of Object.keys(o)) if(k==='kv'||(_RECKEY.test(k)&&isSafeId(k.slice(4)))) out[k]=cleanDate(o[k])||'0'; return out; };
+    m=(m&&typeof m==='object')?m:{};
+    return { v:1, updatedAt:cleanDate(m.updatedAt)||undefined, recs:side(m.recs), deleted:side(m.deleted) };
+  }
   function localManifest(){
     const recs={};
     try{ DB.getDocs().forEach(d=> recs['doc:'+d.id]= d.updatedAt||'0'); }catch(e){}
@@ -1205,12 +1339,14 @@ const Cloud = (()=>{
      then writes the merged manifest + meta pointer. Returns the executed plan. */
   async function reconcileRecords(){
     if(!sb||!user) return null;
-    const remote = (await _dlJson(RECMAN())) || {recs:{},deleted:{}};
-    const plan = planReconcile(localManifest(), remote, _getBase());
+    const remote = _cleanManifest(await _dlJson(RECMAN()));
+    const plan = planReconcile(localManifest(), remote, _cleanManifest(_getBase()));
     let dataChanged=false;
     for(const k of plan.download){
       if(k==='kv'){ const kv=await _dlJson(RECKV()); if(kv){ _applyKv(kv); try{ _rawSet.call(localStorage,'libreta_kv_mtime', (remote.recs&&remote.recs['kv'])||new Date().toISOString()); }catch(e){} if(typeof applyCfg==='function') applyCfg(); dataChanged=true; } continue; }
-      const obj=await _dlJson(_recPath(k)); if(!obj) continue;
+      const isDoc=k.startsWith('doc:'), raw=await _dlJson(_recPath(k));
+      const obj=raw&&raw.id===k.slice(4) ? cleanAll([raw], isDoc?cleanDoc:cleanTbl)[0] : null;   // must be the record it claims to be
+      if(!obj) continue;
       DB._suppress=true; try{ if(k.startsWith('doc:')) await Persist.putDoc(obj); else if(k.startsWith('tbl:')) await Persist.putTbl(obj); } finally{ DB._suppress=false; }
       dataChanged=true;
     }

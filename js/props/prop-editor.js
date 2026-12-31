@@ -22,10 +22,6 @@ const PALETTE_COLORS=[
   '#C45BC0','#D85858','#8A857E','#9A7355',
 ];
 
-function escHtml(s){
-  return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-}
-
 /* ═══════════════════════════════════════════════════════
    PROPERTY EDITOR – Open / Close / Render
 ═══════════════════════════════════════════════════════ */
@@ -69,10 +65,10 @@ function buildPropValueUI(prop){
           ondragend="optDragEnd()"
           onclick="optRowClick('${prop.id}',${i})">
         <span class="pe-dh">&#10240;</span>
-        <button class="pe-oc" style="background:${o.c}"
+        <button class="pe-oc" style="background:${cssColor(o.c)}"
           onclick="event.stopPropagation();openColorPalette(event,'${prop.id}',${i})"></button>
         <span class="pe-ol-text${!o.l?' empty':''}">
-          ${o.l||`<em style="color:var(--mu);font-style:normal">Option ${i+1}</em>`}
+          ${escHtml(o.l)||`<em style="color:var(--mu);font-style:normal">Option ${i+1}</em>`}
         </span>
         <span class="pe-sel-mark">${isSel?'&#x2713;':''}</span>
         <div class="pe-opt-acts">
@@ -108,7 +104,7 @@ function buildPropValueUI(prop){
   }
   if(prop.type==='number'){
     return `<div class="pe-sl">Value</div>
-      <input type="number" class="pe-ni" value="${prop.value??''}" placeholder="0"
+      <input type="number" class="pe-ni" value="${escHtml(prop.value)}" placeholder="0"
         oninput="liveSetPropVal('${prop.id}',this.value)">`;
   }
   if(prop.type==='checkbox'){

@@ -48,7 +48,7 @@ function _lhPageHtml(pageId){
   const ico=doc.meta&&doc.meta.icon?iconHtml(doc.meta.icon,'18px'):'📄';
   const exc=_lhExcerpt(doc,240);
   const chips=(doc.props||[]).filter(p=>p.type==='select'&&p.value).slice(0,3).map(p=>{
-    const o=(p.options||[]).find(x=>x.l===p.value); const cc=o?o.c:'var(--mu)';
+    const o=(p.options||[]).find(x=>x.l===p.value); const cc=o?safeCssColor(o.c):'var(--mu)';
     return `<span class="lh-chip" style="background:${cc}22;color:${cc}">${escHtml(p.value)}</span>`;}).join('');
   return `${cover}<div class="lh-body">
     <div class="lh-kicker">Page</div>
@@ -60,6 +60,7 @@ function _lhPageHtml(pageId){
 function _lhLinkHtml(url){
   const m=mentionCache.get(normUrl(url));
   const host=hostOf(url);
+  if(!m&&!linkPreviewsOn()) return `<div class="lh-body"><div class="lh-kicker">${escHtml(host)}</div><div class="lh-url">${escHtml(url)}</div></div>`;
   if(!m){
     // not fetched yet — show a light placeholder and pull metadata, then refresh
     if(!_mentionFetching.has(normUrl(url))){
@@ -69,8 +70,8 @@ function _lhLinkHtml(url){
     }
     return `<div class="lh-body"><div class="lh-kicker">${escHtml(host)}</div><div class="lh-title">Loading preview…</div></div>`;
   }
-  const fav=m.favicon?`<img class="lh-fav" src="${escHtml(m.favicon)}" alt="" onerror="this.style.display='none'">`:'';
-  const img=m.image?`<div class="lh-cover"><img src="${escHtml(m.image)}" alt="" onerror="this.parentNode.style.display='none'"></div>`:'';
+  const fav=m.favicon?`<img class="lh-fav" src="${escHtml(m.favicon)}" alt="" referrerpolicy="no-referrer" onerror="this.style.display='none'">`:'';
+  const img=m.image?`<div class="lh-cover"><img src="${escHtml(m.image)}" alt="" referrerpolicy="no-referrer" onerror="this.parentNode.style.display='none'"></div>`:'';
   return `${img}<div class="lh-body">
     <div class="lh-kicker">${fav}${escHtml(m.site||host)}</div>
     <div class="lh-title">${escHtml(m.title||url)}</div>

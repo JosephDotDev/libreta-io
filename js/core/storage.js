@@ -118,8 +118,10 @@ const DB = {
   _docs:null, _tbls:null, _ready:false, _suppress:false,
 
   async load(){
-    this._docs = await Promise.resolve(Persist.loadDocs());
-    this._tbls = await Promise.resolve(Persist.loadTbls());
+    // The one door into memory: whatever wrote these records (sync, an import, another
+    // program editing a workspace folder), nothing below here sees them uncleaned.
+    this._docs = cleanAll(await Promise.resolve(Persist.loadDocs()), cleanDoc);
+    this._tbls = cleanAll(await Promise.resolve(Persist.loadTbls()), cleanTbl);
     this._ready = true;
     return true;
   },
@@ -150,7 +152,7 @@ const DB = {
 
   /* Bulk replace (used by Import + sync apply) — refresh the cache + persist in one shot.
      `silent` skips the content-changed signal (used when applying a pulled snapshot). */
-  replaceAll(docs,tables,silent){ this._ensure(); if(docs)this._docs=docs; if(tables)this._tbls=tables;
+  replaceAll(docs,tables,silent){ this._ensure(); if(docs)this._docs=cleanAll(docs,cleanDoc); if(tables)this._tbls=cleanAll(tables,cleanTbl);
     Promise.resolve(Persist.putAllDocs(this._docs)).catch(e=>console.warn('[storage] putAllDocs failed',e));
     Promise.resolve(Persist.putAllTbls(this._tbls)).catch(e=>console.warn('[storage] putAllTbls failed',e));
     if(typeof searchInvalidate==='function')searchInvalidate(); if(!silent) _emitContentChanged(); },
@@ -191,13 +193,20 @@ const IDB = {
   keys:()=>MediaStore.keys(), all:()=>MediaStore.all(),
 };
 const imgCache=new Map();  // imageId → object URL (rebuilt each session)
-function isBlobRef(v){return typeof v==='string'&&v.startsWith('img_')}
+function isBlobRef(v){return typeof v==='string'&&v.startsWith('img_')&&isSafeId(v)}
+/* Give a stored blob an address and remember it. Every object URL for user media is made
+   here, so nothing that could run as a page in this origin ever gets one (inertBlob). */
+async function cacheBlobUrl(id,blob){
+  if(!blob||!isBlobRef(id)) return;
+  const url=URL.createObjectURL(await inertBlob(blob)), old=imgCache.get(id);
+  imgCache.set(id,url);
+  if(old) URL.revokeObjectURL(old);
+}
 /* Resolve a stored value to a usable URL: blob refs → object URL, legacy data:/http kept as-is */
 function srcFor(v){
   if(!v) return '';
   if(isBlobRef(v)) return imgCache.get(v)||'';
-  if(typeof v==='string'&&(v.startsWith('data:')||v.startsWith('http')||v.startsWith('blob:'))) return v;
-  return '';
+  return safeMediaUrl(v);   // other schemes → '', and nothing that could close the attribute or url('…') it lands in
 }
 /* Content-addressed id: hash the bytes so identical media collapses to ONE stored
    blob (and one ref) no matter how many times it's pasted/uploaded. Falls back to a
@@ -235,7 +244,7 @@ async function storeBlob(blob){
   // yet cached, the put is a harmless identical-bytes overwrite.
   if(!imgCache.has(id)){
     await IDB.put(id,blob);
-    imgCache.set(id,URL.createObjectURL(blob));
+    await cacheBlobUrl(id,blob);
   }
   return id;
 }
@@ -258,7 +267,7 @@ function freeBlob(ref){
   IDB.del(ref); const u=imgCache.get(ref); if(u)URL.revokeObjectURL(u); imgCache.delete(ref);
 }
 async function preloadBlobs(){
-  try{const all=await IDB.all();all.forEach(({id,blob})=>{if(blob&&!imgCache.has(id))imgCache.set(id,URL.createObjectURL(blob))})}catch(e){}
+  try{ const all=await IDB.all(); for(const {id,blob} of all) if(blob&&!imgCache.has(id)) await cacheBlobUrl(id,blob); }catch(e){}
 }
 /* Preferred re-encode format. WebP is ~25-35% smaller than JPEG at equal quality AND
    keeps transparency (JPEG flattened alpha onto black — a real bug for PNG/screenshots).
@@ -288,23 +297,43 @@ function compressToBlob(file,maxW,maxH,quality){
   });
 }
 function dataURLtoBlob(dataURL){
-  const [meta,b64]=dataURL.split(','); const mime=(meta.match(/:(.*?);/)||[])[1]||'application/octet-stream';
+  const cut=String(dataURL).indexOf(','), meta=dataURL.slice(0,cut), b64=dataURL.slice(cut+1); const mime=(meta.match(/^data:([\w.+-]+\/[\w.+-]+)/)||[])[1]||'application/octet-stream';
   const bin=atob(b64); const arr=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++)arr[i]=bin.charCodeAt(i);
   return new Blob([arr],{type:mime});
 }
 function blobToDataURL(blob){return new Promise(res=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>res(null);r.readAsDataURL(blob)})}
-/* Download a remote image to a Blob so it can be cached locally (IndexedDB).
-   Tries a direct CORS fetch first, then a CORS proxy for hosts that don't allow it. */
-/* Download an image's bytes from a URL: directly first, then through the public CORS
-   proxies the CSP allows (the desktop CSP blocks arbitrary origins, so there the
-   proxies are the only route). Every attempt has a timeout — a slow proxy must never
-   leave a spinner up indefinitely — and the result must actually decode as an image
-   (proxies may answer with an error page or an untyped body). Null if nothing works. */
+/* Copy an image from a site that allows it, by loading it as an image and reading the
+   pixels back. The content security policy only lets the page fetch() from the services
+   it needs, so this is the direct route. Animated GIFs would lose their motion → null. */
+function _imageViaCanvas(url,ms){
+  return new Promise(res=>{
+    if(/\.gif([?#]|$)/i.test(url)) return res(null);
+    const img=new Image(); let done=false;
+    const fin=b=>{ if(done) return; done=true; clearTimeout(t); img.onload=img.onerror=null; res(b||null); };
+    const t=setTimeout(()=>fin(null),ms);
+    img.crossOrigin='anonymous'; img.referrerPolicy='no-referrer';
+    img.onload=()=>{ try{
+      const c=document.createElement('canvas'), w=img.naturalWidth, h=img.naturalHeight, k=Math.min(1,4096/Math.max(w,h,1));
+      c.width=Math.round(w*k); c.height=Math.round(h*k);
+      if(!c.width||!c.height) return fin(null);
+      c.getContext('2d').drawImage(img,0,0,c.width,c.height); c.toBlob(fin,'image/png');
+    }catch(e){ fin(null); } };
+    img.onerror=()=>fin(null);
+    img.src=url;
+  });
+}
+/* Download an image's bytes from a URL: directly first, then — only if the user has
+   turned link previews on, and never for a private-looking address — through the public
+   relay services. Every attempt has a timeout, so a slow relay can't leave a spinner up
+   indefinitely, and the result must actually decode as an image (relays may answer with
+   an error page or an untyped body). Null if nothing works; callers then keep the link. */
 async function fetchImageBlob(url){
   url=normUrl(url);
+  const direct=await _imageViaCanvas(url,8000);
+  if(direct) return direct;
+  if(!linkPreviewsOn()||!linkIsShareable(url)) return null;
   const enc=encodeURIComponent(url);
   const attempts=[
-    {u:url, opt:{mode:'cors'}, ms:6000},
     {u:'https://corsproxy.io/?url='+enc, ms:8000},
     {u:'https://api.codetabs.com/v1/proxy/?quest='+enc, ms:8000},
     {u:'https://api.allorigins.win/raw?url='+enc, ms:8000},

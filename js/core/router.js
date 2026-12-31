@@ -79,7 +79,7 @@ function writeRoute(view,id){
   setTimeout(()=>{_hashWriting=false;},0);
 }
 function parseRoute(){
-  const h=decodeURIComponent(location.hash||'');
+  let h=location.hash||''; try{ h=decodeURIComponent(h); }catch(e){}   // "#%" is a broken link, not a reason to stop the app starting
   let m;
   if((m=h.match(/^#\/doc\/(.+)$/))) return {view:'editor',id:m[1]};
   if((m=h.match(/^#\/db\/(.+)$/)))  return {view:'databases',tblId:m[1]};

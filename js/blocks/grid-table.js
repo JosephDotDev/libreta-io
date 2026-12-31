@@ -6,7 +6,7 @@ const GRID_HANDLE_W=16, GRID_DEF_COLW=120, GRID_MIN_COLW=40;
 /* Row/column tint palette — fixed hues washed to 16% so they read on light and
    dark themes alike (matches the --acs accent-tint recipe in applyCfg). */
 const GRID_COLORS={rose:'#E06C88',gold:'#D9A441',lime:'#7DC26A',teal:'#4DB8A8',blue:'#4D88E8',purple:'#8B7BD8',gray:'#8A8A8A'};
-function gridTint(k){const c=GRID_COLORS[k];return c?`color-mix(in srgb, ${c} 16%, transparent)`:''}
+function gridTint(k){const c=Object.prototype.hasOwnProperty.call(GRID_COLORS,k)?GRID_COLORS[k]:'';return c?`color-mix(in srgb, ${c} 16%, transparent)`:''}
 function mkGridHtml(blk){
   const g=blk.grid||defaultGrid();
   const ncol=g.rows[0]?g.rows[0].length:0;
@@ -27,7 +27,7 @@ function mkGridHtml(blk){
     return `<tr${rh} class="${g.header&&ri===0?'bk-grid-hdr':''}" ondragover="gridRowDragOver(event)" ondragleave="gridRowDragLeave(event)" ondrop="gridRowDrop(event,'${blk.id}',${ri})"><td class="bk-grid-rhandle" draggable="true" onclick="gridHandleMenu(event,'${blk.id}','row',${ri})" ondragstart="gridRowDragStart(event,'${blk.id}',${ri})" ondragend="gridDragEnd()" title="Click for options · drag to move">⠿</td>`+r.map((c,ci)=>{
       // Row tint goes on the td (inline wins over the header-row CSS); col tint on
       // <col> shows wherever tds stay transparent → natural row-over-column priority.
-      const st=[rowBg[ri]?`background:${gridTint(rowBg[ri])}`:'',colAlign[ci]?`text-align:${colAlign[ci]}`:''].filter(Boolean).join(';');
+      const st=[rowBg[ri]?`background:${gridTint(rowBg[ri])}`:'',/^(center|right)$/.test(colAlign[ci]||'')?`text-align:${colAlign[ci]}`:''].filter(Boolean).join(';');
       return `<td${st?` style="${st}"`:''} contenteditable="true" onkeydown="gridCellKey(event,this)" onpaste="onGridPaste(event,this)" oninput="gridSet('${blk.id}',${ri},${ci},this.innerHTML)" onfocus="gridCellFocus(this,'${blk.id}',${ri},${ci})" onblur="gridCellBlur(this,'${blk.id}',${ri},${ci})">${gridCellDisplay(g,ri,ci)}</td>`;
     }).join('')+'</tr>';
   }).join('');
@@ -38,20 +38,31 @@ function mkGridHtml(blk){
    first row — the header row counts as row 1), ranges (A2:A5), SUM/AVG/MIN/MAX/
    COUNT, and + - * / ( ). The raw formula stays in the data model; the rendered
    cell shows the computed value and reveals the formula while being edited. */
-function gridRawText(v){const d=document.createElement('div');d.innerHTML=v||'';return (d.textContent||'').trim()}
+function gridRawText(v){ v=String(v==null?'':v); return (gridCellIsHtml(v)?htmlToText(v):v).trim(); }
 function gridIsFx(v){return gridRawText(v)[0]==='='}
 function gridFmtNum(n){ if(!isFinite(n))return '#ERR'; const r=Math.round(n*1e6)/1e6; return String(r) }
+/* `stack` is the set of cells being worked out right now (for spotting cycles) and
+   carries `memo`, so a cell many others point at is worked out once. Without it a few
+   dozen cells that each use the previous one twice would take longer than a lifetime.
+   The work limit covers one burst of rendering: past it, cells show #ERR instead of
+   freezing the page. */
+const GRID_FX_LIMIT=300000, GRID_FX_MAXLEN=5000;
+let _gridFxWork=0, _gridFxT=0;
+function _gridFxSpend(){ if(!_gridFxT) _gridFxT=setTimeout(()=>{ _gridFxT=0; _gridFxWork=0; },0); if(++_gridFxWork>GRID_FX_LIMIT) throw {limit:true}; }
 function gridEvalCell(g,ri,ci,stack){
   const row=g.rows[ri]; if(!row||row[ci]==null) return '';
-  const raw=gridRawText(row[ci]);
-  if(raw[0]!=='=') return raw;
   const key=ri+','+ci;
+  if(stack.memo.has(key)) return stack.memo.get(key);
+  _gridFxSpend();
+  const raw=gridRawText(row[ci]);
+  if(raw[0]!=='='){ stack.memo.set(key,raw); return raw; }
   if(stack.has(key)) throw {cycle:true};
+  if(raw.length>GRID_FX_MAXLEN) throw {limit:true};
   stack.add(key);
-  try{ return gridFmtNum(gridEvalFormula(g,raw.slice(1),stack)); }
+  try{ const v=gridFmtNum(gridEvalFormula(g,raw.slice(1),stack)); stack.memo.set(key,v); return v; }
   finally{ stack.delete(key); }
 }
-function gridCellValue(g,ri,ci){ try{ return gridEvalCell(g,ri,ci,new Set()); }catch(e){ return e&&e.cycle?'#CYCLE':'#ERR'; } }
+function gridCellValue(g,ri,ci){ const stack=new Set(); stack.memo=new Map(); try{ return gridEvalCell(g,ri,ci,stack); }catch(e){ return e&&e.cycle?'#CYCLE':'#ERR'; } }
 function gridEvalFormula(g,s,stack){
   let i=0;
   const ws=()=>{while(i<s.length&&s[i]===' ')i++};
@@ -61,8 +72,11 @@ function gridEvalFormula(g,s,stack){
     return {len:m[0].length,ri,ci};
   }
   function rangeVals(a,b){ const out=[];
-    for(let r=Math.min(a.ri,b.ri);r<=Math.max(a.ri,b.ri);r++)
-      for(let c=Math.min(a.ci,b.ci);c<=Math.max(a.ci,b.ci);c++){
+    // Only cells that exist: "A1:A999999999" must not count to a billion.
+    const rEnd=Math.min(Math.max(a.ri,b.ri),g.rows.length-1), cEnd=Math.min(Math.max(a.ci,b.ci),Math.max(0,...g.rows.map(x=>x.length))-1);
+    for(let r=Math.min(a.ri,b.ri);r<=rEnd;r++)
+      for(let c=Math.min(a.ci,b.ci);c<=cEnd;c++){
+        _gridFxSpend();
         const v=parseFloat(gridEvalCell(g,r,c,stack)); if(!isNaN(v)) out.push(v);
       }
     return out;
@@ -72,7 +86,7 @@ function gridEvalFormula(g,s,stack){
     for(;;){ ws();
       const r1=refAt();
       if(r1){ const save=i; i+=r1.len; ws();
-        if(s[i]===':'){ i++; ws(); const r2=refAt(); if(!r2) throw 0; i+=r2.len; vals.push(...rangeVals(r1,r2)); }
+        if(s[i]===':'){ i++; ws(); const r2=refAt(); if(!r2) throw 0; i+=r2.len; for(const v of rangeVals(r1,r2)) vals.push(v); }
         else { i=save; vals.push(parseExpr()); }
       } else vals.push(parseExpr());
       ws(); if(s[i]===','){ i++; continue; } break;
@@ -88,8 +102,8 @@ function gridEvalFormula(g,s,stack){
       switch(fn){
         case 'SUM': return a.reduce((x,y)=>x+y,0);
         case 'AVG': case 'AVERAGE': return a.length?a.reduce((x,y)=>x+y,0)/a.length:0;
-        case 'MIN': return a.length?Math.min(...a):0;
-        case 'MAX': return a.length?Math.max(...a):0;
+        case 'MIN': return a.length?a.reduce((x,y)=>Math.min(x,y)):0;
+        case 'MAX': return a.length?a.reduce((x,y)=>Math.max(x,y)):0;
         case 'COUNT': return a.length;
         default: throw 0;
       }
@@ -308,7 +322,7 @@ function gridRowDragLeave(e){e.currentTarget.classList.remove('bk-grid-row-drop'
 function gridRowDrop(e,id,ri){e.preventDefault();e.stopPropagation();e.currentTarget.classList.remove('bk-grid-row-drop');if(!_gridRowDrag)return;const b=findBlock(id);if(b&&b.grid&&_gridRowDrag.ri!==ri){const[r]=b.grid.rows.splice(_gridRowDrag.ri,1);b.grid.rows.splice(ri,0,r);_gridRowArrs(b.grid).forEach(a=>{while(a.length<b.grid.rows.length)a.push(null);const[v]=a.splice(_gridRowDrag.ri,1);a.splice(ri,0,v);});}_gridRowDrag=null;reRenderBlock(id);sched();}
 function gridDragEnd(){_gridColDrag=null;_gridRowDrag=null;document.querySelectorAll('.bk-grid-col-drop,.bk-grid-row-drop').forEach(t=>t.classList.remove('bk-grid-col-drop','bk-grid-row-drop'));}
 /* Older grid cells were stored as plain text; new ones store HTML (so mentions persist) */
-function gridCellHtml(c){ c=c||''; return /<(a|img|span)\b/.test(c)?c:escHtml(c); }
+function gridCellHtml(c){ c=c||''; return gridCellIsHtml(c)?sanitizeHtml(c):escHtml(c); }
 function gridSet(id,r,c,val){const b=findBlock(id);if(!b||!b.grid||!b.grid.rows[r])return;b.grid.rows[r][c]=val;gridRefreshFormulas(id);sched()}
 /* Enter → drop to the cell below in the same column (like a spreadsheet) instead of
    inserting a newline. Shift+Enter still adds a line break within the cell. Tab keeps

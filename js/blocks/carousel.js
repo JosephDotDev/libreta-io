@@ -5,7 +5,7 @@ function mkCarouselHtml(blk){
   const imgs=blk.images||[];
   const fit=blk.fit||'landscape';
   const items=imgs.map((im,i)=>{
-    const cap=`<input class="bk-car-cap" placeholder="Label…" value="${(im.caption||'').replace(/"/g,'&quot;')}" oninput="carCaption('${blk.id}',${i},this.value)">`;
+    const cap=`<input class="bk-car-cap" placeholder="Label…" value="${escHtml(im.caption)}" oninput="carCaption('${blk.id}',${i},this.value)">`;
     if(im.src){
       return `<div class="bk-car-item">
         <div class="bk-car-imgwrap">

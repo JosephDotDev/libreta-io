@@ -43,7 +43,7 @@ function renderBreadcrumbs(view,id){
     const sep=i>0?'<span class="bc-sep">/</span>':'';
     const isLast=i===crumbs.length-1;
     // A database crumb with an id opens that database's full page; everything else navs normally.
-    const onclick=(!isLast)?(c.view==='databases'&&c.id?`onclick="openDbPage('${c.id}')"`:`onclick="nav('${c.view}'${c.id?`,'${c.id}'`:''})"`):'';
+    const onclick=(!isLast)?(c.view==='databases'&&c.id?`onclick="openDbPage('${escJs(c.id)}')"`:`onclick="nav('${escJs(c.view)}'${c.id?`,'${escJs(c.id)}'`:''})"`):'';
     return `${sep}<span class="${isLast?'bc-cur':'bc-link'}" ${onclick}>${escHtml(c.label)}</span>`;
   }).join('');
   // The page title in the topbar adopts the page's own typeface (the "page logo"

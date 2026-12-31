@@ -35,7 +35,7 @@ function _saveTrash(arr){
 function trashCount(){ return _loadTrash().length; }
 
 /* The page + every descendant (via meta.parent), depth-first. */
-function _collectSubtree(id,acc){ acc=acc||[]; acc.push(id);
+function _collectSubtree(id,acc){ acc=acc||[]; if(acc.includes(id)) return acc; acc.push(id);   // two pages can name each other as parent (imports, sync)
   DB.getDocs().filter(d=>(d.meta&&d.meta.parent)===id).forEach(c=>_collectSubtree(c.id,acc)); return acc; }
 
 /* ── Move a page (and its sub-tree) to Trash. Returns {batch,count,rootTitle}. */
@@ -220,7 +220,7 @@ function renderTrashPanel(){
   const emptyBtn=document.getElementById('trash-empty-btn'); if(emptyBtn) emptyBtn.style.display=trash.length?'':'none';
   if(!trash.length){ list.innerHTML='<div class="vh-empty">Trash is empty.<br>Deleted pages rest here for '+TRASH_TTL_DAYS+' days before they’re gone for good.</div>'; return; }
   // Group entries by their delete batch; newest first.
-  const groups={}; trash.forEach(e=>{ const b=e._trash.batch; (groups[b]=groups[b]||[]).push(e); });
+  const groups=Object.create(null); trash.forEach(e=>{ const b=e._trash.batch; (groups[b]=groups[b]||[]).push(e); });
   const batches=Object.values(groups).sort((a,b)=> new Date(b[0]._trash.at)-new Date(a[0]._trash.at));
   const icon=(typeof _sbIcon==='function')?_sbIcon:()=> '';
   list.innerHTML=batches.map(g=>{
@@ -233,8 +233,8 @@ function renderTrashPanel(){
       <div class="vh-it-top">${icon(root)}<span class="vh-it-time">${escHtml(root.title||'Untitled')}</span>${extra?`<span class="vh-it-lbl">+${extra} sub-page${extra>1?'s':''}</span>`:''}</div>
       <div class="vh-it-meta">Deleted ${fmtDate(at)} <span class="trash-left ${urg}">${left}d left</span></div>
       <div class="trash-actions">
-        <button class="trash-btn" onclick="restoreFromTrash('${root._trash.batch}')">Restore</button>
-        <button class="trash-btn danger" onclick="confirmPurge('${root._trash.batch}','${escAttr(root.title||'Untitled')}')">Delete forever</button>
+        <button class="trash-btn" onclick="restoreFromTrash('${escJs(root._trash.batch)}')">Restore</button>
+        <button class="trash-btn danger" onclick="confirmPurge('${escJs(root._trash.batch)}','${escJs(root.title||'Untitled')}')">Delete forever</button>
       </div></div>`;
   }).join('');
 }

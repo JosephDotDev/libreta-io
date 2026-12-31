@@ -52,6 +52,6 @@ const IDB_TYPE_ICON={text:'T',number:'#',select:'\u25c9',multiselect:'\u2263',st
 function idbTypeIcon(type){return `<span class="idb-th-ico">${IDB_TYPE_ICON[type]||'\u2022'}</span>`;}
 function idbGroupPill(gcol,g){
   if(g.key==='') return `<span class="idb-grp-none">${escHtml(g.label)}</span>`;
-  if(gcol.type==='status') return `<span class="idb-status"><span class="idb-status-dot" style="background:${g.color}"></span>${escHtml(g.label)}</span>`;
-  return `<span class="chip" style="background:${g.color}22;color:${g.color}">${escHtml(g.label)}</span>`;
+  if(gcol.type==='status') return `<span class="idb-status"><span class="idb-status-dot" style="background:${cssColor(g.color)}"></span>${escHtml(g.label)}</span>`;
+  return `<span class="chip" style="background:${cssColor(g.color)}22;color:${cssColor(g.color)}">${escHtml(g.label)}</span>`;
 }

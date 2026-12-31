@@ -167,8 +167,8 @@ function lineIconSvg(name, color, px){
 function iconInner(icon, px){
   if(!icon) return '';
   if(isLineIcon(icon)){ const p=parseLineIcon(icon); return lineIconSvg(p.name,p.color,px||'1em'); }
-  if(isBlobRef(icon)||icon.startsWith('data:')||icon.startsWith('http')) return `<img src="${srcFor(icon)}" alt="icon">`;
-  return icon;
+  if(isBlobRef(icon)||icon.startsWith('data:')||icon.startsWith('http')) return `<img src="${srcFor(icon)}" alt="icon" referrerpolicy="no-referrer">`;
+  return escHtml(icon);
 }
 
 /* ── FILE / ICON HELPERS ── */
@@ -199,6 +199,6 @@ function iconHtml(icon, size){
   if(isBlobRef(icon)||icon.startsWith('data:')||icon.startsWith('http')){
     return `<img src="${srcFor(icon)}" style="width:${px};height:${px};border-radius:3px;object-fit:cover;vertical-align:middle;flex-shrink:0;display:inline-block">`;
   }
-  return `<span style="font-size:${px};line-height:1;flex-shrink:0;display:inline-block;vertical-align:middle">${icon}</span>`;
+  return `<span style="font-size:${px};line-height:1;flex-shrink:0;display:inline-block;vertical-align:middle">${escHtml(icon)}</span>`;
 }
 

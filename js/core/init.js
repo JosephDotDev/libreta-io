@@ -5,6 +5,7 @@
   // settings into localStorage BEFORE anything reads either. Falls back to this
   // device's storage (with a notice) if the folder can't be reached.
   try{ if(typeof Workspace!=='undefined') await Workspace.boot(); }catch(e){ console.warn('[workspace] boot failed — using device storage',e); }
+  cleanStoredSettings();   // once per device: settings saved before incoming data was cleaned
   applyCfg();        // apply the cached theme up front so the boot cover isn't the default theme
   await DB.load();   // hydrate the in-memory docs/tables cache (+ one-time legacy migration)
                      // BEFORE the cloud, so the keep-local-vs-adopt-remote decision

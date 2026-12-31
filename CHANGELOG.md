@@ -6,6 +6,31 @@ Supabase cloud sync. Reconstructed from session history; oldest first.
 
 ---
 
+## Unreleased — Security hardening
+
+### Changed for users
+- **Link previews are off until you turn them on** (Settings → Link previews). Titles and
+  icons need outside services to see each link's address. Private-looking links are never
+  looked up. Links already on your pages keep their titles.
+- Opening an emailed sign-in link you didn't ask for on this device now asks first.
+- Signing in with a different account than last time asks what to do with the notes
+  already on the device, instead of copying them into the new account.
+- Logging out affects only this device. Resetting a password signs out the others.
+- Continue with Google always shows Google's account picker.
+- The sign-in screen no longer closes when you click beside the form or press Escape; use
+  "Not now" to go back.
+- Libreta no longer runs inside another website's frame.
+
+### Security
+- Everything entering the workspace (paste, drag, import, sync, shared folders) is
+  cleaned, and everything shown is escaped for where it appears.
+- Content security policy on the website; Google sign-in moved to PKCE.
+- SVG and HTML attachments can no longer run code; broken links, runaway formulas and
+  pages nested in themselves can no longer freeze or stop the app.
+- `npm run test:security` replays these attacks against a local copy.
+
+---
+
 ## Phase 1 — Core editor & content (Folio prototype)
 
 ### Added

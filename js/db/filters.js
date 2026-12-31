@@ -5,7 +5,7 @@ function idbOpenFilter(e,blockId){
   const blk=findBlock(blockId),tbl=idbTbl(blk); if(!tbl)return;
   _filterDraft={blockId};
   const pop=document.getElementById('idb-filterpop');
-  pop.innerHTML=`<div class="idb-cp-lbl">Filter where…</div>`+tbl.columns.map(c=>`<div class="idb-dd-it" onclick="idbFilterPickCol('${c.id}')">${escHtml(c.name)} <span class="idb-mu" style="margin-left:auto">${c.type}</span></div>`).join('');
+  pop.innerHTML=`<div class="idb-cp-lbl">Filter where…</div>`+tbl.columns.map(c=>`<div class="idb-dd-it" onclick="idbFilterPickCol('${c.id}')">${escHtml(c.name)} <span class="idb-mu" style="margin-left:auto">${escHtml(c.type)}</span></div>`).join('');
   idbDdPos(pop,e.currentTarget.getBoundingClientRect()); pop.classList.add('open'); openOvl();
 }
 function idbFilterPickCol(colId){
@@ -14,7 +14,7 @@ function idbFilterPickCol(colId){
   const pop=document.getElementById('idb-filterpop');
   if(hasOpts(col)){
     const lbl=col.type==='multiselect'?'includes':'is';
-    pop.innerHTML=`<div class="idb-cp-lbl">${escHtml(col.name)} ${lbl}</div>`+((col.options||[]).filter(o=>o.l).map(o=>`<div class="idb-dd-it" onclick="idbAddFilter('${colId}','is','${escAttr(o.l)}')"><span class="idb-dd-dot" style="background:${o.c}"></span>${escHtml(o.l)}</div>`).join('')||'<div class="idb-dd-empty">No options</div>');
+    pop.innerHTML=`<div class="idb-cp-lbl">${escHtml(col.name)} ${lbl}</div>`+((col.options||[]).filter(o=>o.l).map(o=>`<div class="idb-dd-it" onclick="idbAddFilter('${colId}','is','${escJs(o.l)}')"><span class="idb-dd-dot" style="background:${cssColor(o.c)}"></span>${escHtml(o.l)}</div>`).join('')||'<div class="idb-dd-empty">No options</div>');
   } else if(col.type==='checkbox'){
     pop.innerHTML=`<div class="idb-cp-lbl">${escHtml(col.name)}</div><div class="idb-dd-it" onclick="idbAddFilter('${colId}','is','1')">Checked</div><div class="idb-dd-it" onclick="idbAddFilter('${colId}','is','')">Unchecked</div>`;
   } else if(col.type==='date'){

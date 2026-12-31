@@ -33,7 +33,7 @@ function renderCalLegend(srcs){
   if(!srcs.length){ el.innerHTML='<span class="cal-leg-empty">No dated items yet — give a page a date property or add a date column to a database.</span>'; return; }
   const anyHidden=srcs.some(s=>s.hidden);
   el.innerHTML=srcs.map(s=>`<span class="cal-leg${s.hidden?' off':''}" title="${s.hidden?'Show':'Hide'} ${escAttr(s.name)}">
-      <label class="cal-leg-dot" style="background:${s.color}" title="Change colour" onclick="event.stopPropagation()"><input type="color" value="${s.color}" oninput="setCalSrcColor('${s.id}',this.value)"></label>
+      <label class="cal-leg-dot" style="background:${cssColor(s.color)}" title="Change colour" onclick="event.stopPropagation()"><input type="color" value="${cssColor(s.color)}" oninput="setCalSrcColor('${s.id}',this.value)"></label>
       <span class="cal-leg-nm" onclick="toggleCalSrc('${s.id}')">${escHtml(s.name)}</span>
     </span>`).join('')
     + (anyHidden?`<button class="cal-leg-all" onclick="showAllCalSrc()">Show all</button>`:'');
@@ -49,7 +49,7 @@ function calBuildEvents(){
   const srcs=calSources();
   const color={}, hidden={};
   srcs.forEach(s=>{ color[s.id]=s.color; hidden[s.id]=s.hidden; });
-  const evts={};
+  const evts=Object.create(null);
   const addEv=(ds,ev)=>{ if(hidden[ev.srcId]) return; (evts[ds]=evts[ds]||[]).push(ev); };
   DB.getDocs().forEach(doc=>{ if(doc.dbId) return;
     (doc.props||[]).filter(p=>p.type==='date'&&p.value).forEach(p=>
@@ -64,9 +64,9 @@ function calBuildEvents(){
    The ✕ deletes a database row, or un-schedules a page (clears its date) — never
    silently trashes a whole page. */
 function calEvChip(ev,color,full){
-  const c=color[ev.srcId]||'var(--ac)';
+  const c=cssColor(color[ev.srcId],'var(--ac)');
   const tint=`background:${c}22;border-left:3px solid ${c};color:var(--tx)`;
-  const drag=`draggable="true" ondragstart="calEvDragStart(event,'${encodeURIComponent(JSON.stringify(ev))}')" ondragend="calDrag=null;clearCalDrop()"`;
+  const drag=`draggable="true" ondragstart="calEvDragStart(event,'${escJs(JSON.stringify(ev))}')" ondragend="calDrag=null;clearCalDrop()"`;
   const open=ev.kind==='row'?`calOpenRow('${ev.tblId}','${ev.rowId}')`:`nav('editor','${ev.id}')`;
   const del=ev.kind==='row'
     ? `<button class="cal-ev-del" onclick="event.stopPropagation();idbDeleteRow('${ev.tblId}','${ev.rowId}',renderCal)" data-tip="Delete">&#10005;</button>`
@@ -84,7 +84,7 @@ function calEvChip(ev,color,full){
       const imgCol=tbl.columns.find(c=>c.type==='image');
       const doc=row.docId?DB.getDoc(row.docId):null;
       const cvSrc=(imgCol&&row.cells[imgCol.id]&&srcFor(row.cells[imgCol.id]))||(doc?.meta?.cover?srcFor(doc.meta.cover):'');
-      if(cvSrc) coverHtml=`<span class="cal-ev-cover med" style="background-image:url('${cvSrc}');background-position:center"></span>`;
+      if(cvSrc) coverHtml=`<span class="cal-ev-cover med" style="background-image:url('${escHtml(cvSrc)}');background-position:center"></span>`;
       const parts=[];
       tbl.columns.filter(hasOpts).forEach(col=>msVals(row.cells[col.id]).forEach(lbl=>{
         const o=(col.options||[]).find(x=>x.l===lbl); parts.push(chip(lbl,o?o.c:'var(--mu)'));
@@ -105,7 +105,7 @@ function calUnschedule(id,propId){ const doc=DB.getDoc(id); if(doc){ const p=(do
    property pills) for that day, so the month stays compact while the rich
    card view stays one click away. */
 function _calDayCardHtml(ev,color){
-  const c=color[ev.srcId]||'var(--ac)';
+  const c=cssColor(color[ev.srcId],'var(--ac)');
   const open=ev.kind==='row'?`calOpenRow('${ev.tblId}','${ev.rowId}')`:`nav('editor','${ev.id}')`;
   let cover='',chips='',icon='';
   const chip=(lbl,cc)=>`<span class="cdc-chip" style="background:${cc}22;color:${cc}">${escHtml(lbl)}</span>`;
@@ -115,7 +115,7 @@ function _calDayCardHtml(ev,color){
       const imgCol=tbl.columns.find(x=>x.type==='image');
       const doc=row.docId?DB.getDoc(row.docId):null;
       const cvSrc=(imgCol&&row.cells[imgCol.id]&&srcFor(row.cells[imgCol.id]))||(doc&&doc.meta&&doc.meta.cover?srcFor(doc.meta.cover):'');
-      if(cvSrc) cover=`<div class="cdc-cover" style="background-image:url('${cvSrc}')"></div>`;
+      if(cvSrc) cover=`<div class="cdc-cover" style="background-image:url('${escHtml(cvSrc)}')"></div>`;
       const parts=[];
       tbl.columns.filter(hasOpts).forEach(col=>msVals(row.cells[col.id]).forEach(lbl=>{const o=(col.options||[]).find(x=>x.l===lbl);parts.push(chip(lbl,o?o.c:'var(--mu)'));}));
       chips=parts.slice(0,4).join('');
@@ -223,7 +223,7 @@ function calOpenRow(tblId,rowId){
 /* #4 — drag events between days to reschedule */
 let calDrag=null;
 function clearCalDrop(){document.querySelectorAll('.cal-cell.cal-drop').forEach(c=>c.classList.remove('cal-drop'))}
-function calEvDragStart(e,payload){e.stopPropagation();try{calDrag=JSON.parse(decodeURIComponent(payload))}catch{calDrag=null}e.dataTransfer.effectAllowed='move'}
+function calEvDragStart(e,payload){e.stopPropagation();try{calDrag=JSON.parse(payload)}catch{calDrag=null}e.dataTransfer.effectAllowed='move'}
 function calCellDragOver(e){if(!calDrag)return;e.preventDefault();e.dataTransfer.dropEffect='move';e.currentTarget.classList.add('cal-drop')}
 function calCellDrop(e,ds){
   e.preventDefault(); e.currentTarget.classList.remove('cal-drop');

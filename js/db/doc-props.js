@@ -4,7 +4,7 @@
    row's cells. Editing writes to the row; adding a property adds a shared column. */
 function propDispHtml(c,v){
   if(c.type==='multiselect'){const ch=idbMsChips(c,v);return ch||'<span style="color:var(--mu)">+ Add</span>';}
-  if(isSelectish(c)&&v){const o=(c.options||[]).find(x=>x.l===v);const col=o?o.c:'var(--mu)';return `<span style="display:inline-flex;align-items:center;gap:4px"><span style="width:7px;height:7px;border-radius:50%;background:${col};display:inline-block"></span><span style="color:${col}">${escHtml(v)}</span></span>`;}
+  if(isSelectish(c)&&v){const o=(c.options||[]).find(x=>x.l===v);const col=o?safeCssColor(o.c):'var(--mu)';return `<span style="display:inline-flex;align-items:center;gap:4px"><span style="width:7px;height:7px;border-radius:50%;background:${col};display:inline-block"></span><span style="color:${col}">${escHtml(v)}</span></span>`;}
   if(c.type==='image')return v?`<img class="prop-file-thumb" src="${srcFor(v)}" alt="">`:'<span style="color:var(--mu)">+ Add image</span>';
   if(c.type==='date'&&v) return new Date(v+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
   if(c.type==='checkbox') return `<span class="idb-cb${v?' on':''}">${v?'✓':''}</span>`;

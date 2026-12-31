@@ -5,7 +5,7 @@ function calloutIconInner(ico){
   ico=ico||'💡';
   if(isLineIcon(ico)){ const p=parseLineIcon(ico); return lineIconSvg(p.name,p.color,'1em'); }
   if(isBlobRef(ico)||(typeof ico==='string'&&(ico.startsWith('data:')||ico.startsWith('http')))) return `<img class="bk-callout-img" src="${srcFor(ico)}" alt="">`;
-  return ico; // emoji rendered raw so it inherits the button's text metrics (aligns with the note)
+  return escHtml(ico); // bare emoji (no wrapper) so it inherits the button's text metrics (aligns with the note)
 }
 function openCalloutIconPicker(e,anchor,blkId){
   openIconPicker(e,anchor,(v)=>{
@@ -51,8 +51,8 @@ function mkBookmarkHtml(blk){
   if(!blk.url) return `<div class="bk-bookmark bk-bm-empty" onclick="bookmarkEdit('${blk.id}')"><span class="bk-bm-ico">🔖</span><span>Add a link to bookmark…</span></div>`;
   const u=normUrl(blk.url), host=hostOf(u);
   const m=blk.meta||mentionCache.get(u)||quickMeta(u);
-  const fav=m.favicon?`<img class="bk-bm-fav" src="${escHtml(m.favicon)}" alt="" onerror="this.style.display='none'">`:'';
-  const thumb=m.image?`<div class="bk-bm-thumb"><img src="${escHtml(m.image)}" alt="" onerror="this.closest('.bk-bm-thumb').style.display='none'"></div>`:'';
+  const fav=m.favicon?`<img class="bk-bm-fav" src="${escHtml(m.favicon)}" alt="" referrerpolicy="no-referrer" onerror="this.style.display='none'">`:'';
+  const thumb=m.image?`<div class="bk-bm-thumb"><img src="${escHtml(m.image)}" alt="" referrerpolicy="no-referrer" onerror="this.closest('.bk-bm-thumb').style.display='none'"></div>`:'';
   const desc=m.desc?`<div class="bk-bm-desc">${escHtml(m.desc)}</div>`:'';
   const safe=safeUrl(u);
   return `<a class="bk-bookmark${m.image?' has-thumb':''}" href="${escHtml(safe)}" target="_blank" rel="noopener" data-url="${escHtml(u)}" onclick="event.preventDefault();if(this.getAttribute('href')!=='#')openExternal(this.href)">
@@ -65,6 +65,8 @@ function mkBookmarkHtml(blk){
 /* Fetch + cache metadata once, then re-render so the card fills in. */
 function bookmarkEnsureMeta(blkId){
   const blk=findBlock(blkId); if(!blk||!blk.url||(blk.meta&&blk.meta.title)) return;
+  offerLinkPreviews();
+  if(!linkPreviewsOn()) return;   // the card shows its address; leave `meta` empty so turning previews on fills it in
   const u=normUrl(blk.url);
   if(mentionCache.has(u)){ blk.meta=mentionCache.get(u); reRenderBlock(blkId); sched(); return; }
   if(_bmFetching.has(u)) return; _bmFetching.add(u);
@@ -98,23 +100,53 @@ function isUrl(s){s=(s||'').trim();return /^https?:\/\/\S+$/i.test(s)||/^www\.[^
 function normUrl(u){u=(u||'').trim();return /^https?:\/\//i.test(u)?u:'https://'+u}
 function hostOf(u){try{return new URL(normUrl(u)).hostname.replace(/^www\./,'')}catch{return ''}}
 function faviconFor(host){return host?`https://www.google.com/s2/favicons?sz=64&domain=${host}`:''}
-function decodeEntities(s){const t=document.createElement('textarea');t.innerHTML=s;return t.value}
+function decodeEntities(s){const t=new DOMParser().parseFromString('<!doctype html><textarea>'+String(s).replace(/</g,'&lt;')+'</textarea>','text/html').querySelector('textarea');return t?t.value:String(s)}
 function mentionHtml(m,mid){
-  const fav=m.favicon?`<img class="mention-fav" src="${escHtml(m.favicon)}" alt="">`:'';
+  const fav=m.favicon?`<img class="mention-fav" src="${escHtml(m.favicon)}" alt="" referrerpolicy="no-referrer">`:'';
   const site=m.site?`<span class="mention-site">${escHtml(m.site)}</span>`:'';
   const safe=safeUrl(m.url);
-  return `<a class="mention" data-mid="${mid||''}" data-url="${escHtml(safe)}" contenteditable="false" href="${escHtml(safe)}" target="_blank" rel="noopener" onclick="event.preventDefault();if(this.getAttribute('href')!=='#')openExternal(this.href)">${fav}${site}<span class="mention-title">${escHtml(m.title||m.url)}</span></a>`;
+  return `<a class="mention" data-mid="${mid||''}" data-url="${escHtml(safe)}" contenteditable="false" href="${escHtml(safe)}" target="_blank" rel="noopener noreferrer">${fav}${site}<span class="mention-title">${escHtml(m.title||m.url)}</span></a>`;
+}
+/* Chips are stored inside the page's text, which keeps no inline handlers. */
+document.addEventListener('click',e=>{
+  const a=e.target&&e.target.closest&&e.target.closest('a.mention'); if(!a||e.defaultPrevented) return;
+  e.preventDefault(); if((a.getAttribute('href')||'#')!=='#') openExternal(a.href);
+});
+
+/* ── Link previews ──
+   A browser can't read another site's title or icon directly, so filling one in means
+   sending the link's full address to public relay services (and its domain to Google
+   for the icon). That is the user's call: off until they turn it on. Even then, an
+   address that looks private is never sent — see linkIsShareable. */
+function linkPreviewsOn(){ return getCfg().linkPreviews==='on'; }
+function setLinkPreviews(v){ const c=getCfg(); c.linkPreviews=v==='on'?'on':'off'; localStorage.setItem(CFG_KEY,JSON.stringify(c)); updCfgUI(); }
+const _PRIVATE_PARAM=/(^|[_-])(token|key|apikey|sig|signature|auth|code|password|passwd|pwd|secret|session|sid|jwt|credential|invite|otp|nonce|ticket|access|refresh)([_-]|$)|^x-amz-|token$|key$/i;
+function linkIsShareable(url){
+  let u; try{ u=new URL(normUrl(url)); }catch(e){ return false; }
+  if(!/^https?:$/.test(u.protocol)||u.username||u.password) return false;
+  const h=u.hostname.toLowerCase();
+  if(!h.includes('.')||h.includes(':')||/^[\d.]+$/.test(h)||/\.(local|localhost|internal|intranet|lan|home|corp|test|onion)$/.test(h)) return false;
+  for(const k of [...u.searchParams.keys(), ...new URLSearchParams(u.hash.slice(1)).keys()]) if(_PRIVATE_PARAM.test(k)) return false;
+  // a long random-looking path piece is usually a "anyone with the link" secret
+  return !u.pathname.split('/').some(s=>s.length>=24&&/\d/.test(s)&&/[a-z]/i.test(s)&&!/[-_.%]/.test(s));
+}
+function offerLinkPreviews(){
+  if(getCfg().linkPreviews||localStorage.getItem('libreta_linkprev_asked')) return;
+  try{ localStorage.setItem('libreta_linkprev_asked','1'); }catch(e){}
+  actionToast('Show titles and icons for links? Their addresses are looked up through outside services.',[{label:'Turn on',onClick:()=>{ setLinkPreviews('on'); toast('On for links you add from now on. Change it any time in Settings.',4000); }},{label:'Keep off',ghost:true}]);
 }
 function quickMeta(url){
-  const u=normUrl(url),h=hostOf(u);
+  const u=normUrl(url),h=hostOf(u), favicon=linkPreviewsOn()&&linkIsShareable(u)?faviconFor(h):'';
   // For YouTube URLs, avoid showing "youtube.com" as both site and title by
   // extracting the handle/channel name from the path as the placeholder title.
   if(/youtube\.com|youtu\.be/.test(h)){
     const handle=u.match(/\/@([^/?&#]+)/)?.[1];
-    return{url:u,title:handle?('@'+handle):'YouTube',site:'YouTube',favicon:faviconFor(h)};
+    return{url:u,title:handle?('@'+handle):'YouTube',site:'YouTube',favicon};
   }
-  return{url:u,title:h||u,site:h,favicon:faviconFor(h)};
+  return{url:u,title:favicon?(h||u):_linkLabel(u),site:favicon?h:'',favicon};
 }
+/* With no page title to show, the address itself says more than the domain twice. */
+function _linkLabel(u){ try{ const x=new URL(u); const p=(x.pathname==='/'?'':x.pathname); let s=x.hostname.replace(/^www\./,'')+p; try{ s=decodeURI(s); }catch(e){} return s.length>60?s.slice(0,59)+'…':s; }catch(e){ return u; } }
 /* Pasting a bare URL becomes a formatted mention; multi-line text becomes one
    block per line (like Notion — handy for notes pasted with Shift+Enter line
    breaks); a single line stays inline. */
@@ -247,6 +279,7 @@ async function fetchHtmlViaProxies(u){
 }
 async function fetchLinkMeta(url){
   const u=normUrl(url), host=hostOf(u);
+  if(!linkPreviewsOn()||!linkIsShareable(u)) return quickMeta(u);
   const favicon=faviconFor(host);
   const vid=ytParseId(u);
   if(vid){ try{const r=await fetch('https://www.youtube.com/oembed?format=json&url='+encodeURIComponent('https://www.youtube.com/watch?v='+vid));if(r.ok){const d=await r.json();return{url:u,title:d.title,site:d.author_name||'YouTube',favicon}}}catch{} }
@@ -290,6 +323,8 @@ function insertMention(el,url){
   const ins=el.querySelector(`.mention[data-mid="${mid}"]`);
   if(ins) ins.setAttribute('contenteditable','false');
   const id=el.dataset.id; saveBlk(id,el.innerHTML);
+  offerLinkPreviews();
+  if(!linkPreviewsOn()) return;
   fetchLinkMeta(url).then(m=>{
     mentionCache.set(normUrl(url),m);
     const node=el.querySelector(`.mention[data-mid="${mid}"]`);
@@ -300,6 +335,7 @@ function insertMention(el,url){
 function tblMentionHtml(url){
   const key=normUrl(url); const cached=mentionCache.get(key);
   if(cached) return mentionHtml(cached);
+  if(!linkPreviewsOn()) return mentionHtml(quickMeta(key));
   if(!_mentionFetching.has(key)){ _mentionFetching.add(key); fetchLinkMeta(key).then(m=>{mentionCache.set(key,m);_mentionFetching.delete(key);if(S.pageDbBlk&&typeof renderPageDb==='function')renderPageDb();}); }
   return mentionHtml(quickMeta(key));
 }

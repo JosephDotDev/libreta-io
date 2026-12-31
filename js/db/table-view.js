@@ -21,7 +21,7 @@ function idbTableView(blk,tbl){
     const colorRule=(blk.colorRules||[]).find(r=>r.colId&&r.color&&r.value!==undefined&&(row.cells[r.colId]||'')===(r.value));
     // Visible on dark themes: a clear tint PLUS a solid left accent bar (the old
     // 12%-alpha tint alone read as "nothing happened").
-    const rowStyle=colorRule?` style="background:${colorRule.color}30;box-shadow:inset 4px 0 0 ${colorRule.color}"`:''
+    const rowStyle=colorRule?` style="background:${safeCssColor(colorRule.color)}30;box-shadow:inset 4px 0 0 ${safeCssColor(colorRule.color)}"`:''
     const handle=`<td class="idb-rowhandle" draggable="true" ondragstart="idbRowDragStart(event,'${blk.id}','${row.id}')" ondragend="idbRowDragEnd()"><button class="idb-rowmenu-btn" onclick="idbRowMenu(event,'${blk.id}','${row.id}')" title="Drag to reorder \u00b7 click for menu">\u22ee</button></td>`;
     const tds=cols.map(col=>{
       let cell=idbCell(blk,tbl,row,col,col.id===titleId);
@@ -35,7 +35,7 @@ function idbTableView(blk,tbl){
     }).join('');
     return `<tr ondragover="idbRowDragOver(event)" ondrop="idbRowDrop(event,'${blk.id}','${row.id}')" ondragleave="idbRowDragLeave(event)" data-rid="${row.id}"${rowStyle}>${handle}${tds}<td class="idb-rowend"></td></tr>`;
   };
-  const groupAddRow=(gcol,g)=>`<tr class="idb-grp-newrow"><td class="idb-rowhandle"></td><td colspan="${cols.length+1}"><button class="idb-grp-add" onclick="idbAddRowTo('${blk.id}','${gcol.id}','${escAttr(g.key)}')"><span class="np-pill">+ New Page</span></button></td></tr>`;
+  const groupAddRow=(gcol,g)=>`<tr class="idb-grp-newrow"><td class="idb-rowhandle"></td><td colspan="${cols.length+1}"><button class="idb-grp-add" onclick="idbAddRowTo('${blk.id}','${gcol.id}','${escJs(g.key)}')"><span class="np-pill">+ New Page</span></button></td></tr>`;
   // "Show more / all / less" controls for a paginated group (idbGrpMoreRow returns
   // '' when pagination is off or the group fits within one increment).
   const idbGrpMoreRow=(blk,gk,total,shown,nCols)=>{
@@ -43,10 +43,10 @@ function idbTableView(blk,tbl){
     const parts=[];
     if(shown<total){
       const next=Math.min(ps,total-shown);
-      parts.push(`<button class="idb-grp-more-b" onclick="idbGrpShowMore('${blk.id}','${escAttr(gk)}')">Show ${next} more</button>`);
-      parts.push(`<button class="idb-grp-more-b sec" onclick="idbGrpShowAll('${blk.id}','${escAttr(gk)}')">Show all ${total}</button>`);
+      parts.push(`<button class="idb-grp-more-b" onclick="idbGrpShowMore('${blk.id}','${escJs(gk)}')">Show ${next} more</button>`);
+      parts.push(`<button class="idb-grp-more-b sec" onclick="idbGrpShowAll('${blk.id}','${escJs(gk)}')">Show all ${total}</button>`);
     }
-    if(shown>ps) parts.push(`<button class="idb-grp-more-b sec" onclick="idbGrpShowLess('${blk.id}','${escAttr(gk)}')">Show less</button>`);
+    if(shown>ps) parts.push(`<button class="idb-grp-more-b sec" onclick="idbGrpShowLess('${blk.id}','${escJs(gk)}')">Show less</button>`);
     if(!parts.length) return '';
     return `<tr class="idb-grp-morerow"><td class="idb-rowhandle"></td><td colspan="${nCols+1}"><div class="idb-grp-more-in"><span class="idb-grp-more-ct">${shown} of ${total}</span>${parts.join('')}</div></td></tr>`;
   };
@@ -63,9 +63,9 @@ function idbTableView(blk,tbl){
       const gk=g.key||'__none__'; const isC=!!collapsed[gk];
       if(hidden[gk]){ hiddenList.push(g); return ''; }
       const countSpan=blk.hideGroupCount?'': `<span class="idb-grp-count">${grows.length}</span>`;
-      const delBtn=g.key?`<div class="idb-pop-it idb-pop-danger" onclick="idbPopClose();idbDeleteGroup('${blk.id}','${gcol.id}','${escAttr(g.key)}')">Delete group</div>`:'';
-      const moreMenu=`idbGrpMenu(event,'${blk.id}','${escAttr(gk)}','${gcol.id}','${escAttr(g.key)}')`;
-      const head=`<tr class="idb-grp"><td colspan="${span}"><div class="idb-grp-h"><button class="idb-grp-chev${isC?' collapsed':''}" onclick="idbToggleGroup('${blk.id}','${escAttr(gk)}')" title="Collapse">&#9662;</button>${idbGroupPill(gcol,g)}${countSpan}<button class="idb-grp-more" onclick="event.stopPropagation();${moreMenu}" title="Group options">&#8230;</button><button class="idb-grp-h-new" onclick="event.stopPropagation();idbAddRowTo('${blk.id}','${gcol.id}','${escAttr(g.key)}')" title="New page in this group">+ New</button></div></td></tr>`;
+      const delBtn=g.key?`<div class="idb-pop-it idb-pop-danger" onclick="idbPopClose();idbDeleteGroup('${blk.id}','${gcol.id}','${escJs(g.key)}')">Delete group</div>`:'';
+      const moreMenu=`idbGrpMenu(event,'${blk.id}','${escJs(gk)}','${gcol.id}','${escJs(g.key)}')`;
+      const head=`<tr class="idb-grp"><td colspan="${span}"><div class="idb-grp-h"><button class="idb-grp-chev${isC?' collapsed':''}" onclick="idbToggleGroup('${blk.id}','${escJs(gk)}')" title="Collapse">&#9662;</button>${idbGroupPill(gcol,g)}${countSpan}<button class="idb-grp-more" onclick="event.stopPropagation();${moreMenu}" title="Group options">&#8230;</button><button class="idb-grp-h-new" onclick="event.stopPropagation();idbAddRowTo('${blk.id}','${gcol.id}','${escJs(g.key)}')" title="New page in this group">+ New</button></div></td></tr>`;
       const colHead=`<tr class="idb-grp-cols">${th}</tr>`;
       const lim=idbGrpLim(blk,gk);
       const shownRows=lim===Infinity?grows:grows.slice(0,lim);
@@ -84,14 +84,14 @@ function idbTableView(blk,tbl){
 /* Render the chip list for a multi-select value (shared by table cells, cards, calendar, props). */
 function idbMsChips(col,v){
   const vals=msVals(v); if(!vals.length) return '';
-  return vals.map(lbl=>{const o=(col.options||[]).find(x=>x.l===lbl);const cc=o?o.c:'#888';
+  return vals.map(lbl=>{const o=(col.options||[]).find(x=>x.l===lbl);const cc=o?safeCssColor(o.c):'#888888';
     return `<span class="chip" style="background:${cc}22;color:${cc}">${escHtml(lbl)}</span>`;}).join('');
 }
 function idbCell(blk,tbl,row,col,isTitle){
   const v=row.cells[col.id]||''; const bid=blk.id;
   if(isSelectish(col)){
     const o=(col.options||[]).find(x=>x.l===v);
-    const cc=o?o.c:'#888';
+    const cc=o?safeCssColor(o.c):'#888888';
     const chip=v?(col.type==='status'
         ?`<span class="idb-status"><span class="idb-status-dot" style="background:${cc}"></span>${escHtml(v)}</span>`
         :`<span class="chip" style="background:${cc}22;color:${cc}">${escHtml(v)}</span>`)
@@ -235,7 +235,7 @@ function idbRowIcon(row){
   if(!row||!row.docId) return '';
   const d=DB.getDoc(row.docId); const ic=d&&d.meta&&d.meta.icon; if(!ic) return '';
   const isImg=isBlobRef(ic)||(typeof ic==='string'&&(ic.startsWith('data:')||ic.startsWith('http')));
-  return isImg?`<span class="idb-row-ico"><img src="${srcFor(ic)}" alt=""></span>`:`<span class="idb-row-ico">${ic}</span>`;
+  return isImg?`<span class="idb-row-ico"><img src="${srcFor(ic)}" alt=""></span>`:`<span class="idb-row-ico">${typeof isLineIcon==='function'&&isLineIcon(ic)?iconInner(ic,'1em'):escHtml(ic)}</span>`;
 }
 /* Row item menu (⋮) — keeps destructive delete out of one-click range. */
 function idbRowMenu(e,blockId,rowId){
@@ -318,10 +318,10 @@ function renderSelOptsHtml(){
       ? `<span class="idb-dd-cb${on?' on':''}">${on?'\u2713':''}</span>`
       : (on?'<span class="idb-dd-chk">\u2713</span>':'');
     return `<div class="idb-dd-optwrap${editing?' open':''}">
-      <div class="idb-dd-it idb-dd-opt${multi&&on?' sel':''}${foc?' foc':''}" data-fpos="${pos}" draggable="${q?'false':'true'}" ondragstart="idbSelDragStart(event,${i})" ondragover="idbSelDragOver(event)" ondrop="idbSelDrop(event,${i})" ondragend="idbSelDragEnd()" onclick="${multi?`idbSelToggle('${escAttr(o.l)}')`:`idbSelPick('${escAttr(o.l)}')`}">
+      <div class="idb-dd-it idb-dd-opt${multi&&on?' sel':''}${foc?' foc':''}" data-fpos="${pos}" draggable="${q?'false':'true'}" ondragstart="idbSelDragStart(event,${i})" ondragover="idbSelDragOver(event)" ondrop="idbSelDrop(event,${i})" ondragend="idbSelDragEnd()" onclick="${multi?`idbSelToggle('${escJs(o.l)}')`:`idbSelPick('${escJs(o.l)}')`}">
         <span class="idb-dd-grip" title="Drag to reorder">\u283f</span>
         ${multi?mark:''}
-        <span class="idb-dd-dot${isStatus?' ring':''}" style="background:${o.c}" onclick="event.stopPropagation();idbSelToggleEdit(${i})" title="Edit color"></span>
+        <span class="idb-dd-dot${isStatus?' ring':''}" style="background:${cssColor(o.c)}" onclick="event.stopPropagation();idbSelToggleEdit(${i})" title="Edit color"></span>
         <span class="idb-dd-lbl">${o.l?escHtml(o.l):'<span class=&quot;idb-mu&quot;>unnamed</span>'}</span>
         ${multi?'':mark}
         <button class="idb-dd-more" onclick="event.stopPropagation();idbSelToggleEdit(${i})" title="Edit / delete">\u22ef</button>

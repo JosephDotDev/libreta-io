@@ -26,7 +26,7 @@ function idbColorMenuHtml(blk,tbl){
       <select class="idb-cr-sel" onchange="idbCrSetCol('${blk.id}',${i},this.value)">${colOpts}</select>
       <span class="idb-mu">=</span>
       <select class="idb-cr-sel" onchange="idbCrSetVal('${blk.id}',${i},this.value)">${valOpts}</select>
-      <input type="color" class="idb-cr-color" value="${r.color||'#3B82F6'}" oninput="idbCrSetColor('${blk.id}',${i},this.value)" title="Highlight color">
+      <input type="color" class="idb-cr-color" value="${safeCssColor(r.color||'#3B82F6')}" oninput="idbCrSetColor('${blk.id}',${i},this.value)" title="Highlight color">
       <button class="idb-cr-del" onclick="idbCrDel('${blk.id}',${i})" title="Remove">×</button>
     </div>`;
   }).join('');
@@ -84,10 +84,10 @@ function idbGrpMenu(e,blockId,gk,colId,gKey){
   const blk=findBlock(blockId),tbl=idbTbl(blk); if(!tbl)return;
   const isHidden=!!(blk.hiddenGroups&&blk.hiddenGroups[gk]);
   const countLabel=blk.hideGroupCount?'Show count':'Hide count';
-  const delBtn=gKey?`<div class="idb-pop-it idb-pop-danger" onclick="idbPopClose();idbDeleteGroup('${blockId}','${colId}','${escAttr(gKey)}')">Delete group</div>`:'';
+  const delBtn=gKey?`<div class="idb-pop-it idb-pop-danger" onclick="idbPopClose();idbDeleteGroup('${blockId}','${colId}','${escJs(gKey)}')">Delete group</div>`:'';
   idbPopOpen(e.currentTarget.getBoundingClientRect(),
     `<div class="idb-pop-lbl">Group options</div>
-     <div class="idb-pop-it" onclick="idbHideGroup('${blockId}','${escAttr(gk)}');idbPopClose()">${isHidden?'Show group':'Hide group'}</div>
+     <div class="idb-pop-it" onclick="idbHideGroup('${blockId}','${escJs(gk)}');idbPopClose()">${isHidden?'Show group':'Hide group'}</div>
      <div class="idb-pop-it" onclick="idbToggleGrpCount('${blockId}');idbPopClose()">${countLabel}</div>
      ${delBtn}`);
 }

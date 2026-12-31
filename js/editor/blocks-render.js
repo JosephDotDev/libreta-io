@@ -44,14 +44,14 @@ function mkBkEl(blk){
     // An explicitly-removed icon is '' / null; an untouched callout defaults to 💡.
     const hasIco=blk.icon!==''&&blk.icon!=null;
     const icoBtn=`<button class="bk-callout-ico${hasIco?'':' bk-callout-ico-empty'}" onclick="openCalloutIconPicker(event,this,'${blk.id}')" title="${hasIco?'Change or remove icon':'Add an icon'}">${hasIco?calloutIconInner(blk.icon):'+'}</button>`;
-    row.innerHTML=gutter+`<div class="bk-wrap"><div class="bk-callout${hasIco?'':' no-ico'}">${icoBtn}<div class="bk" contenteditable="true" data-t="callout" data-id="${blk.id}" data-ph="Type a note…" spellcheck="true">${blk.content}</div></div></div>`;
+    row.innerHTML=gutter+`<div class="bk-wrap"><div class="bk-callout${hasIco?'':' no-ico'}">${icoBtn}<div class="bk" contenteditable="true" data-t="callout" data-id="${blk.id}" data-ph="Type a note…" spellcheck="true">${sanitizeHtml(blk.content)}</div></div></div>`;
     const el=row.querySelector('.bk');
     el.addEventListener('keydown',e=>onBkKey(e,el));
     el.addEventListener('input',  e=>onBkInput(e,el));
     el.addEventListener('paste',  e=>onBlockPaste(e,el));
     el.addEventListener('focus',  ()=>S.activeId=blk.id);
   } else if(blk.type==='todo'){
-    row.innerHTML=gutter+`<div class="bk-wrap"><div class="bk-todo${blk.checked?' done':''}"><button class="bk-todo-check${blk.checked?' on':''}" onclick="toggleTodo('${blk.id}')">${blk.checked?'✓':''}</button><div class="bk" contenteditable="true" data-t="todo" data-id="${blk.id}" data-ph="To-do" spellcheck="true">${blk.content}</div></div></div>`;
+    row.innerHTML=gutter+`<div class="bk-wrap"><div class="bk-todo${blk.checked?' done':''}"><button class="bk-todo-check${blk.checked?' on':''}" onclick="toggleTodo('${blk.id}')">${blk.checked?'✓':''}</button><div class="bk" contenteditable="true" data-t="todo" data-id="${blk.id}" data-ph="To-do" spellcheck="true">${sanitizeHtml(blk.content)}</div></div></div>`;
     const el=row.querySelector('.bk');
     el.addEventListener('keydown',e=>onBkKey(e,el));
     el.addEventListener('input',  e=>onBkInput(e,el));
@@ -61,7 +61,7 @@ function mkBkEl(blk){
     row.innerHTML=gutter+`<div class="bk-wrap"></div>`;
     const wrap=row.querySelector('.bk-wrap');
     const head=document.createElement('div'); head.className='bk-toggle-head';
-    head.innerHTML=`<button class="bk-toggle-arrow${blk.collapsed?' collapsed':''}" onclick="toggleToggle('${blk.id}')" title="Show/hide">&#9662;</button><div class="bk" contenteditable="true" data-t="toggle"${blk.hsize?` data-hsize="${blk.hsize}"`:''} data-id="${blk.id}" data-ph="Toggle" spellcheck="true">${blk.content}</div>`;
+    head.innerHTML=`<button class="bk-toggle-arrow${blk.collapsed?' collapsed':''}" onclick="toggleToggle('${blk.id}')" title="Show/hide">&#9662;</button><div class="bk" contenteditable="true" data-t="toggle"${blk.hsize?` data-hsize="${blk.hsize}"`:''} data-id="${blk.id}" data-ph="Toggle" spellcheck="true">${sanitizeHtml(blk.content)}</div>`;
     wrap.appendChild(head);
     const headEl=head.querySelector('.bk');
     headEl.addEventListener('keydown',e=>onBkKey(e,headEl));
@@ -74,7 +74,7 @@ function mkBkEl(blk){
     wrap.appendChild(body);
   } else if(blk.type==='image'){
     if(blk.src){
-      const capHtml=blk.hideCaption?'':`<input class="bk-img-cap" placeholder="Add a caption…" value="${(blk.caption||'').replace(/"/g,'&quot;')}" oninput="saveBlkExtra('${blk.id}','caption',this.value)">`;
+      const capHtml=blk.hideCaption?'':`<input class="bk-img-cap" placeholder="Add a caption…" value="${escHtml(blk.caption)}" oninput="saveBlkExtra('${blk.id}','caption',this.value)">`;
       // Drag either side handle to resize; width persists on blk.w (px, capped to the column).
       const wStyle=blk.w?` style="width:${blk.w}px"`:'';
       const handles=`<span class="bk-img-rz bk-img-rz-l" onmousedown="imgResizeStart(event,'${blk.id}',-1)" title="Drag to resize"></span><span class="bk-img-rz bk-img-rz-r" onmousedown="imgResizeStart(event,'${blk.id}',1)" title="Drag to resize"></span>`;
@@ -96,7 +96,7 @@ function mkBkEl(blk){
     row.innerHTML=gutter+`<div class="bk-wrap">${mkBookmarkHtml(blk)}</div>`;
     if(blk.url && !(blk.meta&&blk.meta.title) && typeof bookmarkEnsureMeta==='function') bookmarkEnsureMeta(blk.id);
   } else {
-    row.innerHTML=gutter+`<div class="bk-wrap"><div class="bk" contenteditable="true" data-t="${blk.type}" data-id="${blk.id}" data-ph="${PH[blk.type]||''}" spellcheck="true">${blk.content}</div></div>`;
+    row.innerHTML=gutter+`<div class="bk-wrap"><div class="bk" contenteditable="true" data-t="${blk.type}" data-id="${blk.id}" data-ph="${PH[blk.type]||''}" spellcheck="true">${sanitizeHtml(blk.content)}</div></div>`;
     const el=row.querySelector('.bk');
     el.addEventListener('keydown',e=>onBkKey(e,el));
     el.addEventListener('input',  e=>onBkInput(e,el));

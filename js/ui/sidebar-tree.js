@@ -155,7 +155,8 @@ function _remapPageBlocks(blocks,idMap){
     if(b.children) _remapPageBlocks(b.children,idMap);
   });
 }
-function _dupTree(srcId,parentId,isRoot){
+function _dupTree(srcId,parentId,isRoot,seen){
+  seen=seen||new Set(); if(seen.has(srcId)) return null; seen.add(srcId);
   const src=DB.getDoc(srcId); if(!src) return null;
   const copy=JSON.parse(JSON.stringify(src));
   copy.id=mkId('d'); copy.createdAt=new Date().toISOString(); copy.updatedAt=copy.createdAt;
@@ -163,7 +164,7 @@ function _dupTree(srcId,parentId,isRoot){
   if(isRoot) copy.title=(src.title||'Untitled')+' (copy)';
   delete copy.dbId; delete copy.rowId; // a duplicate is its own page, not the same DB row
   const idMap={};
-  DB.getDocs().filter(d=>(d.meta&&d.meta.parent)===srcId).forEach(cd=>{ const n=_dupTree(cd.id,copy.id,false); if(n) idMap[cd.id]=n; });
+  DB.getDocs().filter(d=>(d.meta&&d.meta.parent)===srcId).forEach(cd=>{ const n=_dupTree(cd.id,copy.id,false,seen); if(n) idMap[cd.id]=n; });
   _remapPageBlocks(copy.blocks,idMap);
   DB.saveDoc(copy);
   return copy.id;

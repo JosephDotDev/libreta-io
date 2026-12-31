@@ -156,7 +156,7 @@ function msDeleteSelected(){
 function _msSelectedObjs(){ const set=new Set(msSel); return S.blocks.filter(b=>set.has(b.id)).map(b=>JSON.parse(JSON.stringify(b))); }
 function _blkPlain(b){
   if(b.type==='divider') return '---';
-  const d=document.createElement('div'); d.innerHTML=b.content||''; let t=d.innerText||'';
+  let t=htmlToText(b.content);
   if(b.type==='toggle'&&b.children) t=(t?t+'\n':'')+b.children.map(_blkPlain).join('\n');
   return t;
 }
@@ -187,11 +187,29 @@ document.addEventListener('paste', e=>{
   const inEditor = msSel.length || (document.activeElement && ct.contains(document.activeElement));
   if(!inEditor) return;
   let blocks; try{ blocks=JSON.parse(decodeURIComponent(escape(atob(m[1])))); }catch(_){ return; }
-  if(!Array.isArray(blocks)||!blocks.length) return;
+  // Any website can put a lib-blocks marker on the clipboard, so this is untrusted input.
+  blocks=cleanBlocks(blocks);
+  if(!blocks.length) return;
   e.preventDefault(); e.stopImmediatePropagation();
   blocks.forEach(reassignIds);
   msPasteBlocks(blocks);
 }, true);
+
+/* Text dragged in from another page or app arrives as that page's own markup. Let the
+   browser pick the spot, but insert a sanitised copy. */
+document.addEventListener('beforeinput', e=>{
+  if(e.inputType!=='insertFromDrop'||!e.dataTransfer) return;
+  const html=e.dataTransfer.getData('text/html'), text=e.dataTransfer.getData('text/plain');
+  if(!html) return;
+  e.preventDefault();
+  const r=e.getTargetRanges&&e.getTargetRanges()[0];   // where it was dropped; else at the caret
+  if(r){
+    const s=window.getSelection(), n=document.createRange(); n.setStart(r.startContainer,r.startOffset); n.setEnd(r.endContainer,r.endOffset);
+    s.removeAllRanges(); s.addRange(n);
+  }
+  const clean=sanitizeHtml(html.replace(/<!--[\s\S]*?-->/g,''));
+  if(clean.trim()) document.execCommand('insertHTML',false,clean); else document.execCommand('insertText',false,text);
+});
 
 /* Universal plain-text paste. Anything a specialised handler already claimed
    (block paste, mentions, grid cells — they all preventDefault) is left alone;
