@@ -16,6 +16,9 @@ Supabase cloud sync. Reconstructed from session history; oldest first.
 - Signing in with a different account than last time asks what to do with the notes
   already on the device, instead of copying them into the new account.
 - Logging out affects only this device. Resetting a password signs out the others.
+- Continue with Google always shows Google's account picker.
+- The sign-in screen no longer closes when you click beside the form or press Escape; use
+  "Not now" to go back.
 - Libreta no longer runs inside another website's frame.
 
 ### Security

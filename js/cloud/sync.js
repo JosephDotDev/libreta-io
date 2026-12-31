@@ -809,13 +809,16 @@ const Cloud = (()=>{
       const appReturnUrl = ()=> window.location.origin + window.location.pathname.replace(/index\.html$/,'');
       const emailReturnUrl = ()=> NATIVE ? LIBRETA_WEB_URL : appReturnUrl();
 
+      /* Google otherwise reuses whichever account it saw last, without asking — confusing,
+         and on a shared computer it can be somebody else's. Always show the picker. */
+      const PICK_ACCOUNT = { prompt:'select_account' };
       /* One-tap OAuth. On the web, signInWithOAuth redirects the whole page and
          boot() picks the session out of the URL on the way back. */
       async function oauth(provider){
         err('');
         try{
           if(NATIVE) return await oauthNative(provider);
-          const { error } = await oauthClient().auth.signInWithOAuth({ provider, options:{ redirectTo: appReturnUrl() } });
+          const { error } = await oauthClient().auth.signInWithOAuth({ provider, options:{ redirectTo: appReturnUrl(), queryParams:PICK_ACCOUNT } });
           if(error) err(error.message);   // e.g. provider not yet enabled in Supabase
         }catch(e){ err('Could not start sign-in. Try again.'); }
       }
@@ -826,7 +829,7 @@ const Cloud = (()=>{
       async function oauthNative(provider){
         if(typeof onDeepLink!=='function'){ err('This build can’t receive the sign-in callback. Use email and password below.'); return; }
         let data, error;
-        try{ ({ data, error } = await oauthClient().auth.signInWithOAuth({ provider, options:{ redirectTo: NATIVE_REDIRECT, skipBrowserRedirect:true } })); }
+        try{ ({ data, error } = await oauthClient().auth.signInWithOAuth({ provider, options:{ redirectTo: NATIVE_REDIRECT, skipBrowserRedirect:true, queryParams:PICK_ACCOUNT } })); }
         catch(e){ err('Could not start sign-in. Try again.'); return; }
         if(error || !data || !data.url){ err(error ? error.message : 'Could not start sign-in.'); return; }
         let settled=false, unlisten=null;
@@ -860,10 +863,10 @@ const Cloud = (()=>{
         return null;
       }
       $('#ag-google').onclick=()=> oauth('google');
-      /* Cancel. Nothing is remembered — the app carries on exactly as it was. */
+      /* Cancel. Nothing is remembered — the app carries on exactly as it was. This is a
+         screen, not a pop-up: the button is the only way back, so a stray click beside the
+         form (or a text selection that ends there) can't throw away what was typed. */
       $('#ag-skip').onclick=()=>{ wrap.remove(); resolve(null); };
-      wrap.addEventListener('click', e=>{ if(e.target===wrap){ wrap.remove(); resolve(null); } });
-      document.addEventListener('keydown', function esc(e){ if(e.key==='Escape' && document.body.contains(wrap)){ wrap.remove(); resolve(null); document.removeEventListener('keydown',esc); } });
       // Apple button hidden for now — re-add a button with id="ag-apple" and
       // `$('#ag-apple').onclick=()=>oauth('apple')` once it's set up in Supabase.
       /* Passwordless magic link — works for new and existing users alike. */

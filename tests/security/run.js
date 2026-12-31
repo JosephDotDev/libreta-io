@@ -229,6 +229,20 @@ test('a genuine Google sign-in still works and keeps nothing behind', async t =>
   await a.page.go('/index.html?code=tok-me'); await a.page.ready();
   eq([await signedIn(a.page), await a.page.evaluate(() => Object.keys(sessionStorage).filter(k => /oauth/.test(k)))], [ME.email, []]);
 });
+test('Google is always asked to show the account picker', async t => {
+  const a = await t.open({ real: true }); a.page.evaluate(() => { Cloud.signIn(); });
+  const [req] = await Promise.all([a.page.waitForRequest(/\/auth\/v1\/authorize/), a.page.click('#ag-google')]);
+  const q = new URL(req.url()).searchParams; eq([q.get('provider'), q.get('prompt'), !!q.get('code_challenge')], ['google', 'select_account', true]);
+});
+test('the sign-in screen only closes with its own button', async t => {
+  const a = await t.open({ users }); a.page.evaluate(() => { Cloud.signIn().then(() => { window.closed_ = true; }); });
+  await a.page.fill('#ag-email', 'me@example.com'); const size = a.page.viewportSize(), box = await a.page.locator('#ag-email').boundingBox();
+  for (const [x, y] of [[8, 8], [size.width - 30, size.height / 2], [30, size.height / 2], [size.width / 2, size.height - 6]]) await a.page.mouse.click(x, y);
+  await a.page.mouse.move(box.x + 40, box.y + 10); await a.page.mouse.down(); await a.page.mouse.move(20, box.y + 10); await a.page.mouse.up();   // selecting text, released outside
+  await a.page.keyboard.press('Escape'); await wait(a.page, 200);
+  eq([await a.page.inputValue('#ag-email'), await a.page.evaluate(() => !!window.closed_)], ['me@example.com', false], 'must stay open');
+  await a.page.click('#ag-skip'); await wait(a.page, 200); eq(await a.page.evaluate(() => [!!document.getElementById('auth-gate'), !!window.closed_]), [false, true], '“Not now” must close it');
+});
 test('a link you asked for signs you in without a question', async t => {
   const a = await t.open({ users }); a.page.evaluate(() => { Cloud.signIn(); }); await a.page.fill('#ag-email', 'Me@Example.com'); await a.page.click('#ag-magic'); await a.page.waitForSelector('.ag-ok');
   await a.page.goto('about:blank'); await a.page.go('/index.html#access_token=tok-me&refresh_token=r'); await a.page.ready(); eq(await signedIn(a.page), ME.email);
